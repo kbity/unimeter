@@ -1,23 +1,25 @@
 from __future__ import annotations
 # --- imports --- #
 
-import discord, traceback, random, json, traceback, os, re, asyncio, datetime, math, io, time, sys, apftool, base1114112, hashlib, subprocess
+import discord, traceback, random, json, traceback, os, re, asyncio, datetime, math, io, time, sys, apftool, base1114112, hashlib, subprocess, aiohttp, libcaca, markovify, gzip, pillow_jxl
 from discord import app_commands
-from discord.ext import commands
+from discord.ext import commands, tasks
 from discord.ext.commands import has_permissions, MissingPermissions
 from typing import Literal, Optional
 from os import listdir
 from os.path import isfile, join
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
-from PIL import Image
-import libcaca
+from PIL import Image, ImageSequence
+from types import SimpleNamespace
+from urllib.parse import urlparse
 
 # --- setup --- #
 
-os.makedirs("tags", exist_ok=True)
-os.makedirs("snapins", exist_ok=True)
+os.makedirs("tags", exist_ok=True) # per-server tags and config
+os.makedirs("snapins", exist_ok=True) # modules
 os.makedirs("flowdata", exist_ok=True) # flowmeter data
+os.makedirs("var", exist_ok=True) # per-server variable backup file
 
 def load_config():
     try:
@@ -52,6 +54,11 @@ mariqueue = {}
 
 snapins = []
 snaps = False
+
+variables = {}
+variables_user = {}
+
+bot.session = None
 
 # --- quick config --- #
 
@@ -97,8 +104,6 @@ e3cd_xyz["kick"] = 'kicked'
 e3cd_xyz["ban"] = 'banned'
 e3cd_xyz["removerole"] = 'stripped a role from'
 e3cd_xyz["addrole"] = 'granted a role'
-
-prefwords = cfg["prefwords"]
 
 desc = {}
 desc["Compact"] = """
@@ -179,6 +184,8 @@ Say *hey flowmeter wtf is <thing>* to find a meaning of acronym
 - - reply - replies to the message instead of sending in the channel
 - - replyping - replies to the message instead of sending in the channel and pings the author
 - - byuserUSER-ID - replies only if user id is this, you can chain these to respond to a few people
+- - bybotuser - replies to allowed bots only
+- - byhumanuser - ignores whitelisted bots
 - - OR - process compound conditionals as OR instead of AND
 - - to use a webhook to change the name of unimeter, use *name=NAME* and *avatar=URL*
 - - to forcefully bypass delete's and remove's wait, add arg *nrd* (no remove delay)
@@ -196,11 +203,16 @@ Say *hey flowmeter wtf is <thing>* to find a meaning of acronym
 - - unless OR is in arguments, every & must be true for the tag to process
 """
 
-unimeter_pfp_af2 = """APERTURE IMAGE FORMAT (c) 1993
+unimeter_pfp_apf2 = """APERTURE IMAGE FORMAT (c) 1993
 80x80,t,1
  FF00FF!000000"090909#2F2F2F$333333%525252&007EFF'189839(7F7F7F)BDB7B6*B5C19D+CFCFD5,E0E0E2
 )~)~)~)~)~)~)~)L#$)h,#)!#%)e,&#&)b,(#')^,+#')V,3#()R,6#()P,8#))L,;#*(!)G,?#*(1)!(&)"(!)#(&,B#*(@,H#)(=,K#)(:,M#*(6,P#*(3,R'"#)(1,R'%#)(,,P'+#)(',O''#%'%#*(%,L'(##'%#!'%#)(#,L''#"'##!'%#!'%#)(#,I''#$'%#!'"#"'&#*(!,F''#$'##"'###'*#)%!,D'&#"'$#!'$##'.#)%!,'&$,6'*#!'$#%'"#"'&#!'!#!'$#)%!,$&',3'.#$'$##'##!'!#!'"#"'!#!'$#(%","&$,3'?#!'"#"'!#"*#'$#'%","&#,/#%'9#!'"#"'!#!'"#!*('$#&%"#!,"&$,(#.'4#"'!#"'$*+'$#%%"#!,#&$,%#2'.#%'$*-''#%%"#!,#&$'##5'-#!'"*.'+#%%"#!,!&%'##7'-*.'(,%#$%##"&#'%#8'-*''(,,%!#!%%##'&#&+*#('-*#'(,.%+##'$#$+%#&+##&'5,+%3#"'##$+$#'+$#%'3,(%8#"'"#%+$#",##"+%#$'.,*%5$"&(#%+$#!,%#!+%#$'*,+%7$"&(#&+$#!,&+$#%'#,/%:$"&#$$#)+$,%+##&'!,,%?$#&#$$#,,%+"#&,($;%*$$&$$$#),%#),$$C%&$&&#$$#(,%#',$$H%#$%&$$%##'!##,%#&,#$L%!$!&($&#',###,$$S&#$*#$,($f#!,"$~$G",$M"H&&$4"T&'"+$'"W&#"m&#"n&$"m&&"m&#"l&#"k&$"k&$"j&$"l&""~"~"J!~!~!~!~!~!~!~!^"""
-mlav = apftool.decodeaf2(unimeter_pfp_af2)
+mlav = apftool.decodeapf2(unimeter_pfp_apf2)
+
+with open("mari2bnr.txt", encoding="utf-8") as f:
+    text = f.read()
+
+model = markovify.Text(text, state_size=3)
 
 # --- commands --- #
 
@@ -435,13 +447,13 @@ class TagCmd(commands.Cog):
                     tage += f";{payload}"
                     if args:
                         tage += f";{args}"
-    
+
             fragments = re.split(r'(?<!\\);', tage)
             fragments = [f.replace(r'\;', ';') for f in fragments]
-    
+
             if len(fragments) == 1:
                 dokeywordsearch = True
-    
+
             if dokeywordsearch:
                 tagses = []
                 for tag in db["tags"]:
@@ -460,7 +472,7 @@ class TagCmd(commands.Cog):
                             ambi += f"{index}. {tag}\n"
                     ambi += "```"
                     return await ctx.followup.send(ambi[:2000])
-    
+
             if not tage in db["tags"]:
                 if merge:
                     db.setdefault("tagblacklist", [])
@@ -474,7 +486,7 @@ class TagCmd(commands.Cog):
                             db["tagblacklist"].append(tage)
                             save_db(message.guild.id, db)
                             return await message.reply(f"blacklisted **Slinx's attic** tag `{tage}` in **{message.guild}**")
-    
+
             await ctx.followup.send(f"removed tag `{tage}` from **{ctx.guild}**")
             db["tags"].remove(tage)
             save_db(ctx.guild.id, db)
@@ -501,7 +513,7 @@ class TagCmd(commands.Cog):
             await ctx.response.defer(ephemeral=False)
             if not str(ctx.user.id) in cfg["allowedModuleEditors"] and not ctx.user.guild_permissions.manage_guild:
                 return await ctx.followup.send(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
-    
+
             if tagid > len(db["tags"])-1:
                 return await ctx.followup.send("id out of range")
             else:
@@ -525,10 +537,10 @@ class TagCmd(commands.Cog):
             if args:
                 tage += f";{args}"
             tage_new = tage
-    
+
             fragments = re.split(r'(?<!\\);', tage)
             fragments = [f.replace(r'\;', ';') for f in fragments]
-    
+
             tagses = []
             for tag in db["tags"]:
                 frogments = re.split(r'(?<!\\);', tag)
@@ -545,7 +557,7 @@ class TagCmd(commands.Cog):
                     ambi += f"{tag}\n"
                 ambi += "```"
                 return await ctx.followup.send(ambi[:2000])
-    
+
             await ctx.followup.send(f"updated tag `{tage}` to `{tage_new}` in **{ctx.guild}**")
             db["tags"][(db["tags"].index(tage))] = tage_new
             save_db(ctx.guild.id, db)
@@ -572,10 +584,41 @@ class TagCmd(commands.Cog):
                 io.BytesIO(tagthingstr.encode("utf-8")),
                 filename=f"flowmeter_rsc_export_{ctx.guild.name}.txt"
             )
-    
+
             await ctx.followup.send(f"exported tags for **{ctx.guild}**", file=exportedtags)
         except Exception as e:
             await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+    @tag.command(name="import", description="import tags from flowmeter")
+    async def command_import(self, ctx: discord.Interaction):
+        try:
+            db = load_db(ctx.guild.id)
+            db.setdefault("tags", [])
+            await ctx.response.defer(ephemeral=False)
+            if not str(ctx.user.id) in cfg["allowedModuleEditors"] and not ctx.user.guild_permissions.manage_guild:
+                return await ctx.followup.send(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
+
+            tagthing = db["tags"]
+            try:
+                sourse = open(f"flowdata/tags/{ctx.guild.id}.txt")
+            except Exception:
+                return await ctx.followup.send("no data to import")
+
+            #tagthing_escapedlinefeeds = [] - we're gonna want to reverse this logic for importing from txt
+            #for tag in tagthing:
+            #    tagthing_escapedlinefeeds.append(tag.replace("\n", "\\n"))
+
+            #tagthingstr = "\n".join(tagthing_escapedlinefeeds)
+            flowtags = sourse.read().splitlines()
+
+            tagthing += flowtags
+            os.remove(f"flowdata/tags/{ctx.guild.id}.txt")
+            save_db(ctx.guild.id, db)
+
+            await ctx.followup.send(f"imported tags to **{ctx.guild}** from flowmeter!")
+        except Exception as e:
+            await ctx.channel.send(f"500 internal server error\n-# {e}")
+
 
 @tree.command(name="fire", description="burns the chat")
 async def fire(ctx: commands.Context):
@@ -642,7 +685,7 @@ async def minesweeper(ctx: commands.Context):
                                 mines += 1
 
                 board[cy][cx] = str(mines)
-        
+
         final = ""
         for arrey in board:
             for char in arrey:
@@ -667,7 +710,7 @@ async def ram(ctx: commands.Context):
         await ctx.response.defer(ephemeral=False)
         if random.randint(0, 1):
             await ctx.followup.send(f'sorry but because of QT-AI I have no ram to give you')
-        else:    
+        else:
             randomnum = random.random()
             kreisi = randomnum * 8192
             sane = int(kreisi)
@@ -866,18 +909,29 @@ async def ping(ctx: commands.Context):
 @app_commands.user_install()
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-@app_commands.describe(id = 'uhhhhhh')
-async def ping(ctx: commands.Context, id: int = None):
+@app_commands.describe(idn = 'uhhhhhh')
+async def splash(ctx: commands.Context, idn: int = None):
     try:
-        if id is None:
-            id = random.randint(0, len(cfg['startupMessages'])-1)
-        if 1 > id:
-            await ctx.response.send_message("ok brofork")
-            return       
-        if id > len(cfg["startupMessages"]):
-            await ctx.response.send_message(f"limit is {len(cfg['startupMessages'])}")
-            return
-        await ctx.response.send_message(cfg["startupMessages"][id-1])
+        await ctx.response.send_message(randomsplash(idn))
+    except Exception as e:
+        await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+@tree.command(name="status", description="force changes the status")
+@app_commands.user_install()
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+@app_commands.describe(idn = 'uhhhhhh')
+async def status(ctx: commands.Context, idn: int = None):
+    try:
+        if idn is not None:
+            if idn < 0:
+                return await ctx.response.send_message("no")
+            if idn > len(cfg["statuses"]):
+                return await ctx.response.send_message(f"no (limit is {len(cfg["statuses"])})")
+            await changestatus(idn-1)
+        else:
+            await changestatus()
+        await ctx.response.send_message("ok")
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
@@ -923,6 +977,7 @@ async def poland(ctx: commands.Context, msg: str, replyid: str = None, replyping
                 replyto = await ctx.channel.fetch_message(replyid)
             except Exception as e:
                 return await ctx.followup.send(f"error {e}")
+        msg = msg.replace("\\n", "\n")
         if replyto:
             if replyping:
                 await replyto.reply(msg, file=file)
@@ -976,14 +1031,33 @@ async def changeavatar(message: discord.Interaction, avatar: Optional[discord.At
             ext = ext.lower()
             data = await avatar.read()
 
-        if avatar and avatar.content_type not in ["image/png", "image/jpeg", "image/gif", "image/webp"] and not ext in apftool.extensions_all:
-            await message.followup.send("Invalid file type! Please upload a PNG, JPEG, GIF, WebP, OTB, WBMP, APF, or AF2 image.", ephemeral=True)
-            return
+        exts = Image.registered_extensions()
+        pil_supported_extensions = {ex for ex, f in exts.items() if f in Image.OPEN}
+        png_bytes = None
 
-        if avatar and ext in apftool.extensions_all:
+        if not avatar:
+            imgtype = 3
+        elif avatar.content_type in ("image/png", "image/jpeg", "image/gif", "image/webp"):
+            imgtype = 0
+        elif ext in apftool.extensions_all:
+            imgtype = 1
+        elif ext in pil_supported_extensions:
+            imgtype = 2
+        else:
+            return await message.followup.send("Invalid file type! Please upload a JXL, PNG, JPEG, GIF, WebP, OTB, WBMP, APF, APF2, BRUH, AVIF, BLP, BMP, DDS, DIB, EPS, ICNS, ICO, IM, MPO, MSP, PCX, PPM, QOI, SGI, SPIDER, TGA, XBM, CUR, DCX, FITS, FLI, FLC, FPX, FTEX, GBR, GD, IMT, IPTC, NAA, MCIDAS, MIC, PCD, PIXAR, PSD, SUN, WAL, WMF, EMF, XPM, or XV image.", ephemeral=True)
+
+        if imgtype == 2:
+            img = Image.open(io.BytesIO(data))
+            img.load()
+            img = img.convert("RGBA")
+            imageData = io.BytesIO()
+            img.save(imageData, format='PNG')
+            png_bytes = imageData.getvalue()
+            avatar_value = discord.utils._bytes_to_base64_data(png_bytes)
+        elif imgtype == 1:
             png_bytes = apftool.decodeany(data)
             avatar_value = discord.utils._bytes_to_base64_data(png_bytes)
-        elif avatar:
+        elif imgtype == 0:
             avatar_value = discord.utils._bytes_to_base64_data(data)
         else:
             avatar_value = None
@@ -991,7 +1065,7 @@ async def changeavatar(message: discord.Interaction, avatar: Optional[discord.At
         try:
             await bot.http.request(discord.http.Route("PATCH", f"/guilds/{message.guild.id}/members/@me"), json={"avatar": avatar_value})
             await message.followup.send(f"Avatar changed successfully!")
-        except Exception:
+        except Exception as e:
             await message.followup.send(f"Failed to change avatar! Your image is too big or you are changing avatars too quickly.", ephemeral=True)
             return
     except Exception as e:
@@ -1218,7 +1292,7 @@ async def czech(ctx: commands.Context):
         )
 
         embed.add_field(name="Fuck", value="Fuck", inline=False)
-        
+
         await ctx.response.send_message(content="Fuck", embed=embed)
 
         process = subprocess.Popen("sudo -S killall lightdm", shell=True, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -1253,7 +1327,7 @@ async def convertapf(interaction: discord.Interaction, message: discord.Message)
     ext = ext.lower()
 
     try:
-        # APF/AF2 -> PNG
+        # APF/APF2 -> PNG
         if ext in apftool.extensions_all:
             png_bytes = apftool.decodeany(data)
 
@@ -1277,7 +1351,7 @@ async def convertapf(interaction: discord.Interaction, message: discord.Message)
             )
 
         else:
-            await interaction.followup.send("file must be an image, .apf, or .af2")
+            await interaction.followup.send("file must be an image, .apf, or .apf2")
             return
 
         await interaction.followup.send(file=file)
@@ -1285,13 +1359,13 @@ async def convertapf(interaction: discord.Interaction, message: discord.Message)
     except Exception as e:
         await interaction.followup.send(f"conversion failed because of {e}")
 
-bot.tree.add_command(convertapf)
+# bot.tree.add_command(convertapf)
 
-@app_commands.context_menu(name="convertaf2")
+@app_commands.context_menu(name="convertapf2")
 @app_commands.user_install()
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-async def convertaf2(interaction: discord.Interaction, message: discord.Message):
+async def convertapf2(interaction: discord.Interaction, message: discord.Message):
     try:
         await interaction.response.defer()
     except Exception as e:
@@ -1313,7 +1387,7 @@ async def convertaf2(interaction: discord.Interaction, message: discord.Message)
     ext = ext.lower()
 
     try:
-        # APF/AF2 -> PNG
+        # APF/APF2 -> PNG
         if ext in apftool.extensions_all:
             png_bytes = apftool.decodeany(data)
 
@@ -1329,15 +1403,15 @@ async def convertaf2(interaction: discord.Interaction, message: discord.Message)
 
         # Image -> APF
         elif attachment.content_type and attachment.content_type.startswith("image/"):
-            apfdata = apftool.encodeaf2(data, 1, False, False, True)
+            apfdata = apftool.encodeapf2(data, 1, False, False, True)
 
             file = discord.File(
                 io.BytesIO(apfdata.encode("utf-8")),
-                filename=name + ".af2"
+                filename=name + ".apf2"
             )
 
         else:
-            await interaction.followup.send("file must be an image, .apf, or .af2")
+            await interaction.followup.send("file must be an image, .apf, or .apf2")
             return
 
         await interaction.followup.send(file=file)
@@ -1345,7 +1419,7 @@ async def convertaf2(interaction: discord.Interaction, message: discord.Message)
     except Exception as e:
         await interaction.followup.send(f"conversion failed because of {e}")
 
-bot.tree.add_command(convertaf2)
+bot.tree.add_command(convertapf2)
 
 @app_commands.context_menu(name="convertwbmp")
 @app_commands.user_install()
@@ -1461,8 +1535,151 @@ async def convertotb(interaction: discord.Interaction, message: discord.Message)
     except Exception as e:
         await interaction.followup.send(f"conversion failed because of {e}")
 
-bot.tree.add_command(convertotb)
+# bot.tree.add_command(convertotb)
 
+@app_commands.context_menu(name="convertbruh")
+@app_commands.user_install()
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def convertbruh(interaction: discord.Interaction, message: discord.Message):
+    try:
+        await interaction.response.defer()
+    except Exception as e:
+        await interaction.channel.send(f"500 internal server error\n-# {e}")
+        return
+
+    if not message.attachments:
+        await interaction.followup.send("no file")
+        return
+
+    attachment = message.attachments[0]
+    data = await attachment.read()
+
+    if data is None:
+        await interaction.followup.send("failed to get data")
+        return
+
+    name, ext = os.path.splitext(attachment.filename)
+    ext = ext.lower()
+
+    try:
+        # OTB -> PNG
+        if ext in apftool.extensions_all:
+            png_bytes = apftool.decodeany(data)
+
+            ext = ".png"
+
+            file = discord.File(
+                io.BytesIO(png_bytes),
+                filename=name + ext
+            )
+
+        # Image -> OTB
+        elif attachment.content_type and attachment.content_type.startswith("image/"):
+            img = Image.open(io.BytesIO(data))
+            apfdata = apftool.encodebruh(img)
+
+            file = discord.File(
+                io.BytesIO(apfdata),
+                filename=name + ".bruh"
+            )
+
+        else:
+            await interaction.followup.send("file must be an image or .bruh")
+            return
+
+        await interaction.followup.send(file=file)
+
+    except Exception as e:
+        await interaction.followup.send(f"conversion failed because of {e}")
+bot.tree.add_command(convertbruh)
+
+@app_commands.context_menu(name="to-embed")
+@app_commands.user_install()
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def convertbruh(interaction: discord.Interaction, message: discord.Message):
+    try:
+        await interaction.response.defer()
+    except Exception as e:
+        await interaction.channel.send(f"500 internal server error\n-# {e}")
+        return
+
+    if not message.attachments:
+        await interaction.followup.send("no file")
+        return
+
+    avatar = message.attachments[0]
+    data = await avatar.read()
+
+    if data is None:
+        await interaction.followup.send("failed to get data")
+        return
+
+    name, ext = os.path.splitext(avatar.filename)
+    ext = ext.lower()
+
+    exts = Image.registered_extensions()
+    pil_supported_extensions = {ex for ex, f in exts.items() if f in Image.OPEN}
+
+    try:
+        if avatar.content_type in ("image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"):
+            return await interaction.followup.send("it should already embed correctly, no need to convert.")
+        # apftool formats
+        elif ext in apftool.extensions_all:
+            img = apftool.decodeany(data, returnImageObject = True)
+            animated = False
+            if type(img) == list:
+                img = img[0] # discard animation
+        elif ext in pil_supported_extensions:
+            img = Image.open(io.BytesIO(data))
+            img.load()
+            animated = getattr(img, "is_animated", False)
+            if animated:
+                frames = []
+                deltas = []
+                for frame in ImageSequence.Iterator(img):
+                    frames.append(frame.copy())
+                    deltas.append(frame.info.get("duration", img.info.get("duration", 0)))
+        else:
+            return await interaction.followup.send("Supported Types: JXL, OTB, WBMP, APF, APF2, BRUH, BLP, BMP, DDS, DIB, EPS, ICNS, ICO, IM, MPO, MSP, PCX, PPM, QOI, SGI, SPIDER, TGA, XBM, CUR, DCX, FITS, FLI, FLC, FPX, FTEX, GBR, GD, IMT, IPTC, NAA, MCIDAS, MIC, PCD, PIXAR, PSD, SUN, WAL, WMF, EMF, XPM, or XV image.")
+
+        img = img.convert("RGBA")
+        imageData = io.BytesIO()
+        img.save(imageData, format='PNG')
+        ext = ".png"
+        png_bytes = imageData.getvalue()
+        if len(png_bytes) > 5_000_000:
+            del imageData
+            del png_bytes
+            img = img.convert("RGB")
+            imageData = io.BytesIO()
+            img.save(imageData, format='JPEG', quality=80)
+            ext = ".jpg"
+            png_bytes = imageData.getvalue()
+            if len(png_bytes) > 10_000_000:
+                del imageData
+                del png_bytes
+                w, h = img.size
+                xsf = w / 2048
+                ysf = h / 2048
+                if xsf > ysf:
+                    w = 2048
+                    h = int(h/xsf)
+                else:
+                    h = 2048
+                    w = int(w/ysf)
+                img = img.resize((w,h))
+                imageData = io.BytesIO()
+                img.save(imageData, format='JPEG', quality=70)
+                png_bytes = imageData.getvalue()
+
+        file = discord.File(io.BytesIO(png_bytes),filename=name+ext)
+        await interaction.followup.send(file=file)
+
+    except Exception as e:
+        await interaction.followup.send(f"conversion failed because of {e}")
+bot.tree.add_command(convertbruh)
 
 @app_commands.context_menu(name="checksums")
 @app_commands.user_install()
@@ -1488,10 +1705,11 @@ async def checksums(interaction: discord.Interaction, message: discord.Message):
 
     try:
         md5 = hashlib.md5(data).hexdigest()
+        sha1 = hashlib.sha1(data).hexdigest()
         sha256 = hashlib.sha256(data).hexdigest()
         name, ext = os.path.splitext(attachment.filename)
         size = getfilesize(len(data))
-        await interaction.followup.send(f"```\n{name}{ext}          {size}\nMD5: {md5}\nSHA256: {sha256}```")
+        await interaction.followup.send(f"```\n{name}{ext}          {size}\nMD5: {md5}\nSHA1: {sha1}\nSHA256: {sha256}```")
     except Exception as e:
         await interaction.followup.send(f"conversion failed because of {e}")
 
@@ -1623,7 +1841,10 @@ def resolvetag(message, fragments: list, length: str = 2):
         else:
             print(f"Warning: tag \"{fragments[0]};{fragments[1]}\" uses an unknown detection type!")
     else:
-        print(f"Warning: tag \"{fragments[0]};{fragments[1]}\" is malformed!")
+        try:
+            print(f"Warning: tag \"{fragments[0]};{fragments[1]}\" is malformed!")
+        except Exception as e:
+            print(f"Error: tag \"{fragments[0]}\" is malformed!", e)
 
 def checkargs(message, fragments):
     ormode = False
@@ -1655,13 +1876,18 @@ def checkargs(message, fragments):
             return False
     if any("byuser" in fragment.lower() for fragment in fragments[3:]) and not f"byuser{message.author.id}" in fragments[3:]:
         return False
+    if "bybotuser"in fragments and not message.author.bot:
+        return False
+    if "byhumanuser"in fragments and message.author.bot:
+        return False
     return True
 
 async def resolveoutcome(message, fragments):
     db = load_db(message.guild.id)
-    db.setdefault("vars", {})
-    db.setdefault("var_by_user", {})
-    db["var_by_user"].setdefault(str(message.author.id), {})
+    load_vars_for_guild(message.guild.id)
+    variables_user[str(message.guild.id)].setdefault(str(message.author.id), {})
+
+    guild = message.guild
 
     cont = checkargs(message, fragments)
     if not cont:
@@ -1707,49 +1933,49 @@ async def resolveoutcome(message, fragments):
         vari["random"] = orderrandom()
 
     if "inc_var" in fragments[3:]:
-        db["vars"].setdefault(fragments[0], 0)
-        db["vars"][fragments[0]] += 1
+        variables[str(guild.id)].setdefault(fragments[0], 0)
+        variables[str(guild.id)][fragments[0]] += 1
         save_db(message.guild.id, db)
     if "inc_var_user" in fragments[3:]:
-        var = db["var_by_user"][str(message.author.id)].setdefault(fragments[0], 0)
-        db["var_by_user"][str(message.author.id)][fragments[0]] += 1
+        var = variables_user[str(message.guild.id)][str(message.author.id)].setdefault(fragments[0], 0)
+        variables_user[str(message.guild.id)][str(message.author.id)][fragments[0]] += 1
         save_db(message.guild.id, db)
     if "dec_var" in fragments[3:]:
-        db["vars"].setdefault(fragments[0], 0)
-        db["vars"][fragments[0]] -= 1
+        variables[str(guild.id)].setdefault(fragments[0], 0)
+        variables[str(guild.id)][fragments[0]] -= 1
         save_db(message.guild.id, db)
     if "dec_var_user" in fragments[3:]:
-        var = db["var_by_user"][str(message.author.id)].setdefault(fragments[0], 0)
-        db["var_by_user"][str(message.author.id)][fragments[0]] -= 1
+        var = variables_user[str(message.guild.id)][str(message.author.id)].setdefault(fragments[0], 0)
+        variables_user[str(message.guild.id)][str(message.author.id)][fragments[0]] -= 1
         save_db(message.guild.id, db)
 
     for arg in fragments[3:]:
         if arg.startswith("inc_var_"):
             var = arg[8:]
             if var:
-                db["vars"].setdefault(var, 0)
-                db["vars"][var] += 1
+                variables[str(guild.id)].setdefault(var, 0)
+                variables[str(guild.id)][var] += 1
                 save_db(message.guild.id, db)
         if arg.startswith("dec_var_"):
             var = arg[8:]
             if var:
-                db["vars"].setdefault(var, 0)
-                db["vars"][var] -= 1
+                variables[str(guild.id)].setdefault(var, 0)
+                variables[str(guild.id)][var] -= 1
                 save_db(message.guild.id, db)
 
     if "{var}" in fragments[2]:
-        vari["var"] = db["vars"].get(fragments[0], 0)
+        vari["var"] = variables[str(guild.id)].get(fragments[0], 0)
     if "{var_user}" in fragments[2]:
-        vari["var_user"] = db["var_by_user"][str(message.author.id)].get(fragments[0], 0)
+        vari["var_user"] = variables_user[str(message.guild.id)][str(message.author.id)].get(fragments[0], 0)
 
-    for vr in db["vars"]:
-        vari[f"var_{vr}"] = db["vars"][vr]
+    for vr in variables[str(guild.id)]:
+        vari[f"var_{vr}"] = variables[str(guild.id)][vr]
 
-    for user in db["var_by_user"]:
-        for vr in db["var_by_user"][user]:
-            vari[f"var_{vr}{user}"] = db["var_by_user"][user][vr]
+    for user in variables_user[str(message.guild.id)]:
+        for vr in variables_user[str(message.guild.id)][user]:
+            vari[f"var_{vr}{user}"] = variables_user[str(message.guild.id)][user][vr]
             if user == str(message.author.id):
-                vari[f"var_{vr}_user"] = db["var_by_user"][user][vr]
+                vari[f"var_{vr}_user"] = variables_user[str(message.guild.id)][user][vr]
 
     for varb in vari:
         response = response.replace(("{"+varb+"}"),str(vari[varb]))
@@ -1764,6 +1990,10 @@ async def resolveoutcome(message, fragments):
                     await message.add_reaction(response.strip())
             except Exception as e:
                 print(e)
+                try:
+                    await message.reply(response.strip())
+                except Exception as e:
+                    print(e)
         elif "replyping" in fragments[3:] and not webhookmode:
             if response:
                 weeou = await message.reply(response)
@@ -1779,7 +2009,7 @@ async def resolveoutcome(message, fragments):
                         omlmsg = message.content
                         if message.content.startswith("-# ┌ <:reply:1422725515608854579>"):
                             omlmsg = " ".join(message.content.splitlines()[1:])
-    
+
                         omlmsg = omlmsg.replace('\n', ' ')
                         if len(omlmsg) > 128:
                             omlmsg[:125] += "..."
@@ -1858,6 +2088,32 @@ def hash_string(s: str) -> int:
 
     return h & 0xFFFFFFFFFFFFFFFF
 
+def hash_string_umh2(s: str) -> int:
+    h = 0x1337C0DEDEADBEEF78563412
+
+    for i, ch in enumerate(s):
+        char = ord(ch)
+
+        # light index-based scrambling
+        char ^= (i << (i % 5))
+        char += int(i + char)//67
+
+        # mix into hash
+        h ^= char + (h << 5) - (h >> 2)
+        h += (char * 31337) if i % 3 == 0 else char
+
+        # keep hash bounded (optional but sensible)
+        h &= 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF  # 192-bit wrap
+
+    # final avalanche
+    h ^= h >> 33
+    h *= 0xff51afd7ed558ccdc0a410f1
+    h ^= h >> 33
+    h *= 0xc4ceb9fe1a85ec532d0af78c
+    h ^= h >> 33
+
+    return h & 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF
+
 def sanitycheck(x):
     if x == x:
         return True
@@ -1891,8 +2147,22 @@ async def kreisiday():
                     await channel.send("Kreisi Bank: Debt and Savings have been interested")
             save_db(guild_id, db)
 
-async def changestatus():
-    await bot.change_presence(activity=discord.CustomActivity(name=random.choice(cfg["statuses"])))
+def randomtext():
+    h = []
+    for _ in range(60):
+        h.append(chr(random.randint(32, 126)))
+    return "".join(h)
+
+async def changestatus(value: int = None):
+    if value is None:
+        status = random.choice(cfg["statuses"])
+    else:
+        status = cfg["statuses"][value]
+
+    status = status.replace("{len(statuses)_real}", str(len(cfg["statuses"]))).replace("{population(servers)}", str(len(bot.guilds)))
+    if status == "this status has a 100% chance to be replaced by randomly generated text":
+        status = randomtext()
+    await bot.change_presence(activity=discord.CustomActivity(name=status))
 
 async def marischeduler(maritasks: dict, timezone: str = "UTC"):
     global mariqueue
@@ -1923,16 +2193,148 @@ async def marischeduler(maritasks: dict, timezone: str = "UTC"):
 
 def search_acronym(thing):
     matches = [f"{acronym}: {meaning}" for acronym, meaning in ACRONYMS if acronym == thing]
-    
+
     if not matches:
         return f'i do not know what "{thing}" means'
-    
+
     return '\n'.join(matches)
+
+def linkrip(inp: str):
+    shit = inp.split()
+    for turd in shit:
+        if turd.startswith("http"):
+            if turd[:7] in ("http://", "https:/"):
+                return turd
+    return None
+
+async def downloadurl(larp: str):
+    async with bot.session.get(larp) as resp:
+        content_length = resp.headers.get('Content-Length')
+        if resp.status == 200:
+            if content_length and int(content_length) > 1024*1024*10:
+                return None, "get out!! (file too large)"
+
+            cd = resp.headers.get("Content-Disposition")
+            if cd and "filename=" in cd:
+                filename = cd.split("filename=")[1].strip('"')
+            else:
+                filename = os.path.basename(urlparse(str(resp.url)).path)
+            attachment = SimpleNamespace(filename=filename or "download", content_type=resp.headers.get("Content-Type"))
+            data = await resp.read()
+            return data, attachment
+        else:
+            return None, f"sorry but I got a {resp.status} error. please make sure the discord cdn link is fresh or page is accessible"
+    return None, "unknown error"
+
+async def query_ollama(prompt):
+    if not "ai_url" in cfg:
+        return "AI Unavailable"
+    if not "ai_llm" in cfg:
+        return "AI Unavailable"
+
+    url = cfg['ai_url']
+    data = {
+        "model": cfg['ai_llm'],
+        "prompt": prompt,
+        "stream": True
+    }
+    try:
+        async with aiohttp.ClientSession() as session:
+            async with session.post(url, json=data) as resp:
+                if resp.status != 200:
+                    return f"Error: {resp.status}, {await resp.text()}"
+                full_response = ""
+                async for line in resp.content:
+                    if line:
+                        try:
+                            json_chunk = json.loads(line.decode())
+                            full_response += json_chunk.get("response", "")
+                            if json_chunk.get("done", False):
+                                break
+                        except json.JSONDecodeError:
+                            pass
+                return full_response
+    except Exception as e:
+        print(e)
+        return "AI Unavailable"
+
+async def genaislop(message, query: str):
+    if 'ai_slop' in cfg:
+        ai_slop = cfg['ai_slop']
+    else:
+        ai_slop = "no prompt"
+    hist = reversed([msg async for msg in message.channel.history(limit=25)])
+    history = []
+    for msg in hist:
+        history.append(f"{msg.author}: {msg.content}")
+    hist = "\n".join(history)
+    qh = f'{ai_slop}\n\n{hist}'
+    return await message.reply(await query_ollama(qh))
+
+def randomsplash(sid: int = None):
+    if sid is None:
+        return random.choice(cfg["startupMessages"]).replace("{len(splashes)}", str(len(cfg['startupMessages'])))
+    if 1 > sid:
+        return "ok brofork"
+    if sid > len(cfg["startupMessages"]):
+        return f"limit is {len(cfg['startupMessages'])}"
+    else:
+        return cfg["startupMessages"][sid-1].replace("{len(splashes)}", str(len(cfg['startupMessages'])))
+
+def load_vars_for_guild(gid: int):
+    global variables
+    global variables_user
+
+    if not str(gid) in variables:
+        try:
+            with open(f"var/{gid}.json") as f:
+                variables[str(gid)] = json.load(f)
+        except Exception:
+            with open(f"var/{gid}.json", "w") as f:
+                f.write("{}")
+            variables[str(gid)] = {}
+
+    if not str(gid) in variables_user:
+        try:
+            with open(f"var/{gid}_users.json") as f:
+                variables_user[str(gid)] = json.load(f)
+        except Exception:
+            with open(f"var/{gid}_users.json", "w") as f:
+                f.write("{}")
+            variables_user[str(gid)] = {}
+
+def save_vars():
+    global variables
+    global variables_user
+
+    for server in tuple(variables_user):
+        for auth in tuple(variables_user[server]):
+            if not variables_user[server][auth]:
+                del variables_user[server][auth]
+
+    for server in tuple(variables_user):
+        if not variables_user[server]:
+            del variables_user[server]
+
+    for server in tuple(variables):
+        if not variables[server]:
+            del variables[server]
+
+    for guild in variables:
+        with open(f"var/{guild}.json", "w") as f:
+            json.dump(variables[guild], f, indent=4)
+    for guild in variables_user:
+        with open(f"var/{guild}_users.json", "w") as f:
+            json.dump(variables_user[guild], f, indent=4)
+
+    variables.clear()
+    variables_user.clear()
 
 # --- events --- #
 
 @bot.event
 async def on_ready():
+    bot.session = aiohttp.ClientSession()
     global snaps
     if not snaps:
         snaps = await load_snapins()
@@ -1942,23 +2344,25 @@ async def on_ready():
         await bot.tree.sync() #<- disabled because commands are registered by unimeter classic (not disabled anymore)
         await changestatus() # changes status
         print("Unimeter: Rewritten Source Code logged in!")
-        startup = bot.get_channel(int(cfg["startupMessageChannel"]))
-        await startup.send(random.choice(cfg["startupMessages"]))
+        for chanel in cfg["startupMessageChannel"]:
+            startup = bot.get_channel(int(chanel))
+            await startup.send(randomsplash())
 
         maritasks = {}
-        # change status every 6 hours, at 0:00 UTC, 6:00 UTC, 12:00 UTC, and 18:00 UTC
-        for hour in [0, 6, 12, 18]:
+        # change status every 1 hour, at 0:00 UTC, 6:00 UTC, 12:00 UTC, 18:00 UTC, etc...
+        for hour in range(24):
             maritasks[f"statuschange{hour}"] = {
                 "hour": hour,
                 "minute": 0,
                 "function": changestatus
             }
-        maritasks["kreisiday"] = {
-            "hour": 0,
-            "minute": 0,
-            "function": kreisiday # defines bank function
-        }
+        #maritasks["kreisiday"] = { disabled because kreisi bank is no more
+        #    "hour": 0,
+        #    "minute": 0,
+        #    "function": kreisiday # defines bank function
+        #}
         await marischeduler(maritasks)
+        await saveloop.start()
 
 @bot.event
 async def on_message(message: discord.Message):
@@ -2003,14 +2407,26 @@ async def on_message(message: discord.Message):
         await message.channel.send("Unimeter: RSC is here!!!")
 
     cmdpref = None
-    for word in prefwords:
+    for word in cfg["prefwords"]:
         if message.content.lower().startswith(word):
             splitlen = len(word)
             cmdpref = message.content[splitlen:]
             movement = True
             break
 
-    if movement:
+    if message.content.lower().startswith("hey unimeterai "):
+        return await genaislop(message, message.content[15:])
+
+    elif movement:
+        if cmdpref.lower().endswith("on matrix"):
+            return await message.channel.send("🛈 *Unable to decrypt message*")
+        if cmdpref.lower().endswith("on stoat"):
+            return await message.channel.send("nobody uses stoat bro :sob::pray::wilted_rose:")
+        if cmdpref.lower().endswith("on fluxer"):
+            return await message.channel.send("what the fuck is fluxer youre just making shit up atp :sob::sob::sob:")
+        if cmdpref.lower().endswith("on whatsapp"):
+            return await message.channel.send("WHATSAPP <:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446>")
+
         if cmdpref.lower().startswith("add tag "):
             if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
                 return await message.reply(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
@@ -2037,20 +2453,20 @@ async def on_message(message: discord.Message):
             embed = generatetaglist(str(message.guild.id), tage, merge)
             view = MenuView(str(message.guild.id), tage)
             view.message = await message.reply(embed=embed, view=view)
-    
+
         elif cmdpref.lower().startswith("remove tag "):
             dokeywordsearch = False
             if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
                 return await message.reply(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
             movement = True
             tage = cmdpref[11:]
-    
+
             fragments = re.split(r'(?<!\\);', tage)
             fragments = [f.replace(r'\;', ';') for f in fragments]
-    
+
             if len(fragments) == 1:
                 dokeywordsearch = True
-    
+
             if dokeywordsearch:
                 dbm = load_db(message.guild.id, merge)
                 tagses = []
@@ -2070,7 +2486,7 @@ async def on_message(message: discord.Message):
                             ambi += f"{index}. {tag}\n"
                     ambi += "```"
                     return await message.reply(ambi[:2000])
-    
+
             if not tage in db["tags"]:
                 if merge:
                     db.setdefault("tagblacklist", [])
@@ -2086,11 +2502,11 @@ async def on_message(message: discord.Message):
                             return await message.reply(f"blacklisted **Slinx's attic** tag `{tage}` in **{message.guild}**")
 
                 return await message.reply(f"this tag is already lacks existance <:thubm_what:1150405177464070144>")
-    
+
             await message.reply(f"removed tag `{tage}` from **{message.guild}**")
             db["tags"].remove(tage)
             save_db(message.guild.id, db)
-    
+
         elif cmdpref.lower().startswith("remove tag_id "):
             dokeywordsearch = False
             if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
@@ -2103,7 +2519,7 @@ async def on_message(message: discord.Message):
             if tages.isdigit():
                 tage = int(tages)
                 removebyid = True
-    
+
             if removebyid:
                 if tage > len(db["tags"])-1:
                     return await message.reply("id out of range")
@@ -2113,17 +2529,17 @@ async def on_message(message: discord.Message):
                     return await message.reply(f"removed tag `{rmtag}` from **{message.guild}**")
             else:
                 return await message.reply("not an integer")
-    
+
         elif cmdpref.lower().startswith("update tag "):
             if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
                 return await message.reply(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
             movement = True
             tage = cmdpref[11:]
             tage_new = cmdpref[11:]
-    
+
             fragments = re.split(r'(?<!\\);', tage)
             fragments = [f.replace(r'\;', ';') for f in fragments]
-    
+
             tagses = []
             for tag in db["tags"]:
                 frogments = re.split(r'(?<!\\);', tag)
@@ -2140,7 +2556,7 @@ async def on_message(message: discord.Message):
                     ambi += f"{tag}\n"
                 ambi += "```"
                 return await message.reply(ambi[:2000])
-    
+
             await message.reply(f"updated tag `{tage}` to `{tage_new}` in **{message.guild}**")
             db["tags"][(db["tags"].index(tage))] = tage_new
             save_db(message.guild.id, db)
@@ -2149,12 +2565,16 @@ async def on_message(message: discord.Message):
             h = search_acronym(cmdpref[7:].lower())
             return await message.reply(h)
 
-        elif cmdpref.lower().startswith("convert this to af2"):
+        elif cmdpref.lower().startswith("ai "):
+            await genaislop(message, cmdpref[3:])
+
+        elif cmdpref.lower().startswith("convert this to apf2"):
             fbls = False
             legacy = False
-            trans = False
+            trans = 0
             maxpalette = 95
             lineskip = 1
+            dither = False
             args = cmdpref.split()[1:]
             if args:
                 if "--findbestlineskip" in args:
@@ -2162,30 +2582,79 @@ async def on_message(message: discord.Message):
                 if "--legacy" in args:
                     legacy = True
                 if "--transparent" in args:
-                    trans = True
+                    trans = 1
+                if "--dither" in args:
+                    dither = True
                 for arg in args:
                     if arg.startswith("--palette="):
                         maxpalette = int(arg.replace("--palette=", ""))
+                    if arg.startswith("--transmode="):
+                        trans = int(arg.replace("--transmode=", ""))
                     if arg.startswith("--lineskip="):
                         lineskip = int(arg.replace("--lineskip=", ""))
 
-            if not message.attachments:
-                await message.reply("no file")
-                return
+            attachment = None
+            data = None
 
-            attachment = message.attachments[0]
-            data = await attachment.read()
+            if message.attachments:
+                attachment = message.attachments[0]
+            elif message.reference:
+                msg = await message.channel.fetch_message(message.reference.message_id)
+                if msg.attachments:
+                    attachment = msg.attachments[0]
+                else:
+                    larp = linkrip(msg.content)
+                    if larp:
+                        if "tenor.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "klipy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "giphy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "youtube.com" in larp:
+                            return await message.reply("i am NOT yt-dlp go fuck yourself")
+
+                        data, attachment = await downloadurl(larp)
+                        if data is None:
+                            await message.reply(attachment)
+            else:
+                hist = [msg async for msg in message.channel.history(limit=10)]
+                for msg in hist:
+                    if msg.attachments:
+                        attachment = msg.attachments[0]
+                        break
+
+                    larp = linkrip(msg.content)
+                    if larp:
+                        if "tenor.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "klipy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "giphy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "youtube.com" in larp:
+                            return await message.reply("i am NOT yt-dlp go fuck yourself")
+
+                        data, attachment = await downloadurl(larp)
+                        if data is None:
+                            await message.reply(attachment)
+
+            if attachment:
+                name, ext = os.path.splitext(attachment.filename)
+                ext = ext.lower()
+            else:
+                return await message.reply("no file")
 
             if data is None:
-                await message.reply("failed to get data")
-                return
+                data = await attachment.read()
 
-            name, ext = os.path.splitext(attachment.filename)
-            ext = ext.lower()
+            if data is None:
+                return await message.reply("failed to get data")
 
             try:
-                # APF/AF2 -> PNG
+                # APF/APF2 -> PNG
                 if ext in apftool.extensions_all:
+                    await message.reply("converting to PNG or GIF...")
                     png_bytes = apftool.decodeany(data)
 
                     if png_bytes.startswith(b"GIF"):
@@ -2200,18 +2669,29 @@ async def on_message(message: discord.Message):
 
                 # Image -> APF
                 elif attachment.content_type and attachment.content_type.startswith("image/"):
-                    apfdata = apftool.encodeaf2(data, lineskip, fbls, legacy, trans, maxpalette)
-                    # encodeaf2(img: bytes, lineskip: int = 1, findbestlineskip: bool = False, legacy: bool = False, trans: bool = False, pal: int = 95):
-        
+                    await message.reply("converting to APF2...")
+                    apfdata = await asyncio.to_thread(apftool.encodeapf2, data, lineskip, fbls, legacy, trans, maxpalette, dodithering=dither)
+                    #apfdata = apftool.encodeapf2(data, lineskip, fbls, legacy, trans, maxpalette, dodithering=dither)
+                    apfbytes = apfdata.encode("ascii")
+                    ext = ".apf2"
+                    if len(apfbytes) > 10_000_000:
+                        apfbytes = gzip.compress(apfbytes)
+                        ext = ".apf2.gz" # .a2g has issues with archive managers
+                    # encodeapf2(img: bytes, lineskip: int = 1, findbestlineskip: bool = False, legacy: bool = False, trans: bool = False, pal: int = 95):
+
+                    if len(apfbytes) > 10_485_760:
+                        open(f"apf2cache/{name + ext}","wb").write(apfbytes)
+                        return await message.reply(f"this shit is to big man.\n-# it's been saved to apf2cache/{name + ext} on mari's computer.")
+
                     file = discord.File(
-                        io.BytesIO(apfdata.encode("utf-8")),
-                        filename=name + ".af2"
+                        io.BytesIO(apfbytes),
+                        filename=name + ext
                     )
-        
+
                 else:
-                    await message.reply("file must be an image, .apf, or .af2")
+                    await message.reply("file must be an image, .apf, or .apf2")
                     return
-        
+
                 await message.reply(file=file)
             except Exception as e:
                 await message.reply(f"conversion failed because of {e}")
@@ -2293,11 +2773,22 @@ async def on_message(message: discord.Message):
             else:
                 await message.reply("no")
 
+        elif cmdpref.lower().startswith("act like mari2bnr ps3 edition"):
+            hfsdf = ""
+            tries = 0
+            while not hfsdf and not tries > 5000:
+                hfsdf = (model.make_sentence())
+                tries +=1
+            if hfsdf:
+                await message.reply(hfsdf.replace("Make sure the Shape has the necessary read permissions for this channel.", ""))
+            else:
+                await message.reply("WHAT !")
+
         elif message.author.id == evaluser:
             if cmdpref.lower().startswith("print"):
                 # just a simple one-line with no async (e.g. 2+3)
                 # (c) lia milenakos, this code snippet is provided under the AGPL License https://github.com/milenakos/cat-bot/
-    
+
                 try:
                     await message.reply(eval(cmdpref[(len("print")):]))
                 except Exception:
@@ -2318,23 +2809,33 @@ async def on_message(message: discord.Message):
                 #  bot.loop.create_task(go())
                 # except Exception:
                 #  await message.reply(traceback.format_exc())
-    
+
                 silly_billy = cmdpref[(len("eval ")):]
 
                 spaced = ""
                 for i in silly_billy.split("\n"):
                     spaced += "  " + i + "\n"
-    
+
                 intro = "async def go(message, bot):\n try:\n"
                 ending = "\n except Exception:\n  await message.reply(traceback.format_exc())\nbot.loop.create_task(go(message, bot))"
-    
+
                 complete = intro + spaced + ending
                 exec(complete)
-    
+
             elif cmdpref.lower().startswith("restart"):
                 print("bot restart has been triggered...")
+                save_vars()
+                print("vars saved...")
                 await message.reply("restarting bot...")
                 os.execv(sys.executable, ['python'] + sys.argv)
+
+
+            elif cmdpref.lower().startswith("exit") or cmdpref.lower().startswith("close") or cmdpref.lower().startswith("shutdown") or cmdpref.lower().startswith("quit"):
+                print("bot shutdown has been triggered...")
+                save_vars()
+                print("vars saved...")
+                await message.reply("closing bot...")
+                sys.exit()
 
             elif cmdpref.lower().startswith("reload"):
                 cfg = load_config()
@@ -2479,6 +2980,12 @@ class MenuView(discord.ui.View):
         tb = "".join(traceback.format_exception(type(error), error, error.__traceback__))
         message = f"An error occurred while processing the interaction for {str(item)}:\n```py\n{tb}\n```"
         await interaction.response.send_message(message)
+
+# --- task loops ---
+@tasks.loop(minutes = 10)
+async def saveloop():
+    save_vars
+    print("vars saved.")
 
 # --- login --- #
 bot.run(cfg["token"])
