@@ -2705,12 +2705,18 @@ async def on_message(message: discord.Message):
             if "--allow_expert_options" in cmdpref:
                 return await message.reply("sorry, but you're no expert.")
 
+            donotencode = False
+            if "--help" in cmdpref or "--version" in cmdpref or "-h" in cmdpref or "-V" in cmdpref:
+                donotencode = True
+
             args = cmdpref.replace("convert this to ", "").replace("jxl", "").split()
 
             attachment = None
             data = None
 
-            if message.attachments:
+            if donotencode:
+                pass
+            elif message.attachments:
                 attachment = message.attachments[0]
             elif message.reference:
                 msg = await message.channel.fetch_message(message.reference.message_id)
@@ -2753,16 +2759,23 @@ async def on_message(message: discord.Message):
                         if data is None:
                             await message.reply(attachment)
 
-            if attachment:
+            if donotencode:
+                pass
+                ext = ".trash" # fallback to prevent passing nonetypes
+            elif attachment:
                 name, ext = os.path.splitext(attachment.filename)
                 ext = ext.lower()
             else:
                 return await message.reply("no file")
 
-            if data is None:
+            if donotencode:
+                pass
+            elif data is None:
                 data = await attachment.read()
 
-            if data is None:
+            if donotencode:
+                pass
+            elif data is None:
                 return await message.reply("failed to get data")
 
             if doingJXL > 4:
@@ -2770,43 +2783,69 @@ async def on_message(message: discord.Message):
 
             session_id = random.randint(0, 9999999999)
             tjxlfn = f"{session_id}.jxl"
+            if ext == ".jxl":
+                ext = ".g.jxl"
             timpfn = f"{session_id}{ext}"
+            tlogfn = f"{session_id}.txt"
 
+            doingJXL += 1 # increment once
             try:
-                if attachment.content_type and attachment.content_type.startswith("image/"):
-                    doingJXL += 1
-                    await message.reply(f"converting to jxl...\n-# current jobs: {doingJXL}")
-                    with open(timpfn, "wb") as image:
-                        image.write(data)
+                if donotencode or attachment.content_type and attachment.content_type.startswith("image/"):
+                    if not donotencode:
+                        await message.reply(f"converting to jxl...\n-# current jobs: {doingJXL}")
+                        with open(timpfn, "wb") as image:
+                            image.write(data)
                     cjxlparam = ["cjxl", timpfn, tjxlfn, *args]
                     ieatjpegxls = await asyncio.to_thread(subprocess.run, cjxlparam, capture_output=True, text=True)
-                    doingJXL -= 1
                     code = str(ieatjpegxls.returncode)
                     out = str(ieatjpegxls.stdout)
                     err = str(ieatjpegxls.stderr)
                     if not code == "0":
                         raise Exception(" ".join(cjxlparam)+" has hit an error")
-                    jxlsize = os.path.getsize(tjxlfn)
-                    jxl = discord.File(tjxlfn, filename=f"{name}.jxl")
+                    if not donotencode:
+                        jxlsize = os.path.getsize(tjxlfn)
+                        jxl = discord.File(tjxlfn, filename=f"{name}.jxl")
                 else:
                     await message.reply("file must be a regular image")
                     return
-
-                resc = f"jxl encoded!\nsize reduction: {getfilesize(len(data)-jxlsize)}\n```"+out+err+"```"
-                await message.reply(content=resc[:2000], file=jxl)
-                os.remove(timpfn)
-                os.remove(tjxlfn)
+                if donotencode:
+                    resc = "```"+out+err+"```"
+                    if len(resc) > 2000:
+                        with open(tlogfn, "w") as h:
+                            h.write(out+err)
+                        txtdoc = discord.File(tlogfn, filename="output.log")
+                        await message.reply(file=txtdoc)
+                    else:
+                        await message.reply(content=resc[:2000])
+                else:
+                    resc = f"jxl encoded!\nsize reduction: {getfilesize(len(data)-jxlsize)}\n```"+out+err+"```"
+                    if len(resc) > 2000:
+                        resc = f"jxl encoded!\nsize reduction: {getfilesize(len(data)-jxlsize)}"
+                        with open(tlogfn, "w") as h:
+                            h.write(out+err)
+                        txtdoc = discord.File(tlogfn, filename="output.log")
+                        await message.reply(content=resc[:2000], files=[txtdoc, jxl])
+                    else:
+                        await message.reply(content=resc[:2000], file=jxl)
             except Exception as e:
-                doingJXL -= 1
                 print(out)
                 print(err)
                 res = f"conversion failed because of {e}\n```\n{out}\n{err}\n```"
                 await message.reply(res[:2000])
-                try:
-                    os.remove(timpfn)
-                    os.remove(tjxlfn)
-                except Exception:
-                    pass
+
+            try:
+                os.remove(timpfn)
+            except Exception:
+                pass
+            try:
+                os.remove(tjxlfn)
+            except Exception:
+                pass
+            try:
+                os.remove(tlogfn)
+            except Exception:
+                pass
+            doingJXL -= 1 # decrement once
 
         elif cmdpref.lower().startswith("run this caca code"):
             line = 0 # set line number
