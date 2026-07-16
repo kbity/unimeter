@@ -2789,6 +2789,9 @@ async def on_message(message: discord.Message):
             tlogfn = f"{session_id}.txt"
 
             doingJXL += 1 # increment once
+            out = "No output. This shouldn't appear."
+            err = "No error. This shouldn't appear."
+
             try:
                 if donotencode or attachment.content_type and attachment.content_type.startswith("image/"):
                     if not donotencode:
@@ -2828,8 +2831,6 @@ async def on_message(message: discord.Message):
                     else:
                         await message.reply(content=resc[:2000], file=jxl)
             except Exception as e:
-                print(out)
-                print(err)
                 res = f"conversion failed because of {e}\n```\n{out}\n{err}\n```"
                 await message.reply(res[:2000])
 
