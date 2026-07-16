@@ -2810,6 +2810,7 @@ async def on_message(message: discord.Message):
                         jxl = discord.File(tjxlfn, filename=f"{name}.jxl")
                 else:
                     await message.reply("file must be a regular image")
+                    doingJXL -= 1 # decrement here too since it can break here
                     return
                 if donotencode:
                     resc = "```"+out+err+"```"
