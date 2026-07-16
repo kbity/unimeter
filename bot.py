@@ -50,6 +50,7 @@ intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix='uni!', intents=intents)
 tree = bot.tree
+doingJXL = 0
 mariqueue = {}
 
 snapins = []
@@ -246,7 +247,7 @@ class Kreisicoins(commands.Cog):
     @discord.app_commands.default_permissions(administrator=True)
     async def add(self, ctx: discord.Interaction, user: discord.User, reason: str = "NO FUCKING REASON", count: int = 1):
         try:
-            if not ctx.user.id in [798072830595301406, 986132157967761408] and not ctx.user.guild_permissions.administrator:
+            if not ctx.user.id in [422195092225261568, 986132157967761408] and not ctx.user.guild_permissions.administrator:
                 return await ctx.response.send_message("ok BRAINFUMBLER *converts all your code into brainfuck*")
             await ctx.response.defer(ephemeral=False)
             db = load_db(ctx.guild.id)
@@ -263,7 +264,7 @@ class Kreisicoins(commands.Cog):
     @discord.app_commands.default_permissions(administrator=True)
     async def remove(self, ctx: discord.Interaction, user: discord.User, reason: str = "NO FUCKING REASON", count: int = 1):
         try:
-            if not ctx.user.id in [798072830595301406, 986132157967761408] and not ctx.user.guild_permissions.administrator:
+            if not ctx.user.id in [422195092225261568, 986132157967761408] and not ctx.user.guild_permissions.administrator:
                 return await ctx.response.send_message("ok BRAINFUMBLER *converts all your code into brainfuck*")
             await ctx.response.defer(ephemeral=False)
             db = load_db(ctx.guild.id)
@@ -928,10 +929,10 @@ async def status(ctx: commands.Context, idn: int = None):
                 return await ctx.response.send_message("no")
             if idn > len(cfg["statuses"]):
                 return await ctx.response.send_message(f"no (limit is {len(cfg["statuses"])})")
-            await changestatus(idn-1)
+            h = await changestatus(idn-1)
         else:
-            await changestatus()
-        await ctx.response.send_message("ok")
+            h = await changestatus()
+        await ctx.response.send_message(h)
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
@@ -963,7 +964,7 @@ async def unimeter(ctx: commands.Context, input: str, type: str = "wet"):
 @tree.command(name="say", description="Hello I am a Unimeter")
 async def poland(ctx: commands.Context, msg: str, replyid: str = None, replyping: bool = False, attachment: discord.Attachment = None):
     try:
-        if not ctx.user.id in [798072830595301406, 986132157967761408]:
+        if not ctx.user.id in [422195092225261568, 986132157967761408]:
             return await ctx.response.send_message("ok BRAINFUMBLER *converts all your code into brainfuck*", ephemeral=True)
         await ctx.response.defer(ephemeral=True)
         replyto = None
@@ -992,7 +993,7 @@ async def poland(ctx: commands.Context, msg: str, replyid: str = None, replyping
 @tree.command(name="react", description="not quite fakenitro")
 async def poland(ctx: commands.Context, emoji: str, msgid: str):
     try:
-        if not ctx.user.id in [798072830595301406, 986132157967761408]:
+        if not ctx.user.id in [422195092225261568, 986132157967761408]:
             return await ctx.response.send_message("ok BRAINFUMBLER *converts all your code into brainfuck*", ephemeral=True)
         await ctx.response.defer(ephemeral=True)
         replyto = None
@@ -1359,7 +1360,7 @@ async def convertapf(interaction: discord.Interaction, message: discord.Message)
     except Exception as e:
         await interaction.followup.send(f"conversion failed because of {e}")
 
-# bot.tree.add_command(convertapf)
+bot.tree.add_command(convertapf)
 
 @app_commands.context_menu(name="convertapf2")
 @app_commands.user_install()
@@ -1592,7 +1593,7 @@ async def convertbruh(interaction: discord.Interaction, message: discord.Message
 
     except Exception as e:
         await interaction.followup.send(f"conversion failed because of {e}")
-bot.tree.add_command(convertbruh)
+#bot.tree.add_command(convertbruh)
 
 @app_commands.context_menu(name="to-embed")
 @app_commands.user_install()
@@ -2159,10 +2160,11 @@ async def changestatus(value: int = None):
     else:
         status = cfg["statuses"][value]
 
-    status = status.replace("{len(statuses)_real}", str(len(cfg["statuses"]))).replace("{population(servers)}", str(len(bot.guilds)))
+    status = status.replace("{len(statuses)_real}", str(len(cfg["statuses"]))).replace("{population(servers)}", str(len(bot.guilds))).replace("{chanceforstatus68}", f"{round(100/len(cfg['statuses']), 3)}%")
     if status == "this status has a 100% chance to be replaced by randomly generated text":
         status = randomtext()
     await bot.change_presence(activity=discord.CustomActivity(name=status))
+    return status
 
 async def marischeduler(maritasks: dict, timezone: str = "UTC"):
     global mariqueue
@@ -2336,6 +2338,8 @@ def save_vars():
 async def on_ready():
     bot.session = aiohttp.ClientSession()
     global snaps
+    if not saveloop.is_running():
+        saveloop.start()
     if not snaps:
         snaps = await load_snapins()
 
@@ -2362,12 +2366,11 @@ async def on_ready():
         #    "function": kreisiday # defines bank function
         #}
         await marischeduler(maritasks)
-        await saveloop.start()
 
 @bot.event
 async def on_message(message: discord.Message):
     global cfg
-    global ACRONYMS
+    global doingJXL
     if message.author.id == bot.user.id:
         return
     if str(message.author.id) in cfg["blockedUsers"]:
@@ -2695,6 +2698,115 @@ async def on_message(message: discord.Message):
                 await message.reply(file=file)
             except Exception as e:
                 await message.reply(f"conversion failed because of {e}")
+
+        elif cmdpref.lower().startswith("convert this to jxl") or cmdpref.lower().startswith("jxl"):
+            if cmdpref.lower().startswith("jxljobs"):
+                return await message.reply(f"currently, there are {doingJXL} ongoing jobs")
+            if "--allow_expert_options" in cmdpref:
+                return await message.reply("sorry, but you're no expert.")
+
+            args = cmdpref.replace("convert this to ", "").replace("jxl", "").split()
+
+            attachment = None
+            data = None
+
+            if message.attachments:
+                attachment = message.attachments[0]
+            elif message.reference:
+                msg = await message.channel.fetch_message(message.reference.message_id)
+                if msg.attachments:
+                    attachment = msg.attachments[0]
+                else:
+                    larp = linkrip(msg.content)
+                    if larp:
+                        if "tenor.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "klipy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "giphy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "youtube.com" in larp:
+                            return await message.reply("i am NOT yt-dlp go fuck yourself")
+
+                        data, attachment = await downloadurl(larp)
+                        if data is None:
+                            await message.reply(attachment)
+            else:
+                hist = [msg async for msg in message.channel.history(limit=10)]
+                for msg in hist:
+                    if msg.attachments:
+                        attachment = msg.attachments[0]
+                        break
+
+                    larp = linkrip(msg.content)
+                    if larp:
+                        if "tenor.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "klipy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "giphy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "youtube.com" in larp:
+                            return await message.reply("i am NOT yt-dlp go fuck yourself")
+
+                        data, attachment = await downloadurl(larp)
+                        if data is None:
+                            await message.reply(attachment)
+
+            if attachment:
+                name, ext = os.path.splitext(attachment.filename)
+                ext = ext.lower()
+            else:
+                return await message.reply("no file")
+
+            if data is None:
+                data = await attachment.read()
+
+            if data is None:
+                return await message.reply("failed to get data")
+
+            if doingJXL > 4:
+                return await message.reply("currently encoding 5 other jpeg xls, please try again later.")
+
+            session_id = random.randint(0, 9999999999)
+            tjxlfn = f"{session_id}.jxl"
+            timpfn = f"{session_id}{ext}"
+
+            try:
+                if attachment.content_type and attachment.content_type.startswith("image/"):
+                    doingJXL += 1
+                    await message.reply(f"converting to jxl...\n-# current jobs: {doingJXL}")
+                    with open(timpfn, "wb") as image:
+                        image.write(data)
+                    cjxlparam = ["cjxl", timpfn, tjxlfn, *args]
+                    ieatjpegxls = await asyncio.to_thread(subprocess.run, cjxlparam, capture_output=True, text=True)
+                    doingJXL -= 1
+                    code = str(ieatjpegxls.returncode)
+                    out = str(ieatjpegxls.stdout)
+                    err = str(ieatjpegxls.stderr)
+                    if not code == "0":
+                        raise Exception(" ".join(cjxlparam)+" has hit an error")
+                    jxlsize = os.path.getsize(tjxlfn)
+                    jxl = discord.File(tjxlfn, filename=f"{name}.jxl")
+                else:
+                    await message.reply("file must be a regular image")
+                    return
+
+                resc = f"jxl encoded!\nsize reduction: {getfilesize(len(data)-jxlsize)}\n```"+out+err+"```"
+                await message.reply(content=resc[:2000], file=jxl)
+                os.remove(timpfn)
+                os.remove(tjxlfn)
+            except Exception as e:
+                doingJXL -= 1
+                print(out)
+                print(err)
+                res = f"conversion failed because of {e}\n```\n{out}\n{err}\n```"
+                await message.reply(res[:2000])
+                try:
+                    os.remove(timpfn)
+                    os.remove(tjxlfn)
+                except Exception:
+                    pass
 
         elif cmdpref.lower().startswith("run this caca code"):
             line = 0 # set line number
