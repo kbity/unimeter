@@ -555,7 +555,7 @@ class TagCmd(commands.Cog):
             else:
                 ambi = "ambiguous tag label, please remove the tag you want to update specifically and create anew:\n```\n"
                 for tag in tagses:
-                    ambi += f"{tag}\n"
+                    ambi += f"{tagses.index(tag)}. {tag}\n"
                 ambi += "```"
                 return await ctx.followup.send(ambi[:2000])
 
@@ -624,11 +624,16 @@ class TagCmd(commands.Cog):
 @tree.command(name="fire", description="burns the chat")
 async def fire(ctx: commands.Context):
     try:
+        db = load_db(ctx.guild.id)
+        db.setdefault("disabledFeatures", [])
+
+        if "fire" in db["disabledFeatures"]:
+            return await ctx.response.send_message("feature disabled", ephemeral=True)
+
         await ctx.response.defer(ephemeral=True)
         if not str(ctx.user.id) in cfg["allowedModuleEditors"] and not ctx.user.guild_permissions.manage_guild:
             return await ctx.followup.send(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
         messages = [msg async for msg in ctx.channel.history(limit=10)]
-        db = load_db(ctx.guild.id)
         channel = None
         if "logchannel" in db:
             channel = bot.get_channel(db["logchannel"])
@@ -723,6 +728,8 @@ async def ram(ctx: commands.Context):
 @tree.command(name="metronome", description="does a random mod action to a user")
 @app_commands.describe(user="Select a user", reason="Enter a reason", override="removes possible outcomes from the command")
 @discord.app_commands.default_permissions(ban_members=True)
+@app_commands.allowed_installs(guilds=True, users=False)
+@app_commands.allowed_contexts(guilds=True, dms=False, private_channels=False)
 async def metronome(ctx: commands.Context, user: discord.User, reason: str = "NO FUCKING REASON", override: Literal["safe", "mute", "idi nahui", "role"] = None):
     try:
         await ctx.response.defer(ephemeral=False)
@@ -787,6 +794,8 @@ async def metronome(ctx: commands.Context, user: discord.User, reason: str = "NO
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
 @tree.command(name="logchannel", description="sets a channel for logging")
+@app_commands.allowed_installs(guilds=True, users=False)
+@app_commands.allowed_contexts(guilds=True, dms=False, private_channels=False)
 @discord.app_commands.default_permissions(manage_guild=True)
 @app_commands.describe(channel = 'channel to use for logging')
 async def logchannel(ctx: commands.Context, channel: discord.TextChannel):
@@ -861,10 +870,10 @@ async def okbro(ctx: commands.Context):
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
-@tree.command(name="obliterate", description="obliterates unimeter for 30 seconds")
-@app_commands.user_install()
-@app_commands.allowed_installs(guilds=True, users=True)
-@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+#@tree.command(name="obliterate", description="obliterates unimeter for 30 seconds")
+#@app_commands.user_install()
+#@app_commands.allowed_installs(guilds=True, users=True)
+#@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 async def okbro(ctx: commands.Context):
     try:
         db = load_db(ctx.guild.id)
@@ -1082,7 +1091,7 @@ async def changeavatar(message: discord.Interaction, avatar: Optional[discord.At
 # this command is stolen from neocat police but who cares
 @tree.command(name="nick", description="change nicolasname")
 @app_commands.describe(new_nickname="their new identity")
-async def nickname(ctx: commands.Context, new_nickname: str = ""):
+async def nickname_cmd(ctx: commands.Context, new_nickname: str = ""):
     await ctx.response.defer()
 
     if not str(ctx.user.id) in cfg["allowedModuleEditors"] and not ctx.user.guild_permissions.manage_guild:
@@ -1103,7 +1112,7 @@ async def nickname(ctx: commands.Context, new_nickname: str = ""):
 
 @tree.command(name="check", description="check by which tags a message triggered")
 @app_commands.describe(msg = 'who can it be now? 🎷🐛', user = 'spoof a user')
-async def czech(ctx: commands.Context, msg: str, user: discord.User = None):
+async def czech_cmd(ctx: commands.Context, msg: str, user: discord.User = None):
     try:
         await ctx.response.defer(ephemeral=False)
         if user is None:
@@ -1137,7 +1146,7 @@ async def czech(ctx: commands.Context, msg: str, user: discord.User = None):
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
 @tree.command(name="get_ropl", description="bug with saxophone")
-async def ropl(ctx: commands.Context):
+async def ropl_cmd(ctx: commands.Context):
     try:
         await ctx.response.defer(ephemeral=False)
 
@@ -1159,7 +1168,7 @@ async def ropl(ctx: commands.Context):
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
 @tree.command(name="set_ropl", description="bug with saxophone")
-async def givemeropl(ctx: commands.Context, emoji: str = None):
+async def givemeropl_cmd(ctx: commands.Context, emoji: str = None):
     try:
         await ctx.response.defer(ephemeral=False)
 
@@ -1178,7 +1187,7 @@ async def givemeropl(ctx: commands.Context, emoji: str = None):
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
 @tree.command(name="achievements", description="ok brunter")
-async def ropl(ctx: commands.Context):
+async def ach_cmd(ctx: commands.Context):
     try:
         await ctx.response.defer(ephemeral=False)
 
@@ -1197,20 +1206,20 @@ async def ropl(ctx: commands.Context):
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
 @tree.command(name="giveachievement", description="[OWNER ONLY] give achievement to johnny")
-async def ropl(ctx: commands.Context, user: discord.User, ach: str):
+async def giveach_cmd(ctx: commands.Context, user: discord.User, ach: str):
     await ctx.response.defer(ephemeral=True)
     if ctx.user.id == evaluser:
         await giveuserach(ctx.channel, user, ach)
 
 @tree.command(name="revokeachievement", description="[OWNER ONLY] take achievement away from johnny")
-async def ropl(ctx: commands.Context, user: discord.User, ach: str):
+async def revokeach_cmd(ctx: commands.Context, user: discord.User, ach: str):
     await ctx.response.defer(ephemeral=True)
     if ctx.user.id == evaluser:
         await revokeuserach(ctx.channel, user, ach)
 
-@tree.command(name="help", description="get help")
+@tree.command(name="help", description="get help with unimeter's tag system")
 @app_commands.describe(ephemeral = 'make help dismissable', size = 'how extensive help should be')
-async def help(ctx: commands.Context, ephemeral: bool = True, size: Literal["Compact", "Normal", "Large"] = "Normal"):
+async def help_cmd(ctx: commands.Context, ephemeral: bool = True, size: Literal["Compact", "Normal", "Large"] = "Normal"):
     try:
         await ctx.response.defer(ephemeral=ephemeral)
         embed = discord.Embed(
@@ -1225,7 +1234,7 @@ async def help(ctx: commands.Context, ephemeral: bool = True, size: Literal["Com
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
 @tree.command(name="memorybox", description="view a random image you sent in the past")
-async def ping(ctx: commands.Context, user: discord.User = None):
+async def memorybox_cmd(ctx: commands.Context, user: discord.User = None):
     if user is None:
         user = ctx.user
     try:
@@ -1288,7 +1297,7 @@ async def ping(ctx: commands.Context, user: discord.User = None):
 @app_commands.describe(name= 'who can it be now? 🎷🐛')
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-async def czech(ctx: commands.Context, name: str):
+async def nametest_cmd(ctx: commands.Context, name: str):
     try:
         name_pos = name+"'s"
         if name.endswith('s'):
@@ -1318,8 +1327,8 @@ async def czech(ctx: commands.Context, name: str):
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
-@tree.command(name="fuck", description="fuck!")
-async def czech(ctx: commands.Context):
+#@tree.command(name="fuck", description="fuck!")
+async def fuck_cmd(ctx: commands.Context):
     try:
         if not ctx.user.id == evaluser:
             return await ctx.response.send_message("you do not have fucking permission")
