@@ -944,6 +944,10 @@ async def status(ctx: commands.Context, idn: int = None):
 async def unimeter(ctx: commands.Context, input: str, type: str = "wet"):
     try:
         await ctx.response.defer(ephemeral=False)
+        if ctx.guild is None:
+            in_server = False
+        else:
+            in_server = True
 
         seed = None
         if (type == "wet"):
@@ -958,6 +962,9 @@ async def unimeter(ctx: commands.Context, input: str, type: str = "wet"):
         innac = round(((random.random() - 0.5) * diff),1);
 
         await ctx.followup.send(f'{input} is about {round((rating-innac),1)}% (±{round((diff/2),1)}%) {type}.');
+        if in_server:
+            if str(round((diff/2),1)) == "0.0":
+                await giveuserach(ctx.channel, ctx.user, "perfect precision")
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
@@ -1169,6 +1176,37 @@ async def givemeropl(ctx: commands.Context, emoji: str = None):
 
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+@tree.command(name="achievements", description="ok brunter")
+async def ropl(ctx: commands.Context):
+    try:
+        await ctx.response.defer(ephemeral=False)
+
+        db = load_db("GLOBAL")
+        db.setdefault("achs", {})
+        db["achs"].setdefault(str(ctx.user.id), [])
+
+        embed = discord.Embed(title=f"Your Achievements ({len(db['achs'][str(ctx.user.id)])}/{len(cfg['achs'])})", description="Unimeter sussy games 1773", color=discord.Color.from_rgb(0x46, 0x78, 0x52))
+
+        tagslist = ""
+        for ach in db["achs"][str(ctx.user.id)]:
+            embed.add_field(name=ach, value=cfg["achs"].get(ach, "this achievement does not exists"))
+
+        await ctx.followup.send(embed=embed)
+    except Exception as e:
+        await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+@tree.command(name="giveachievement", description="[OWNER ONLY] give achievement to johnny")
+async def ropl(ctx: commands.Context, user: discord.User, ach: str):
+    await ctx.response.defer(ephemeral=True)
+    if ctx.user.id == evaluser:
+        await giveuserach(ctx.channel, user, ach)
+
+@tree.command(name="revokeachievement", description="[OWNER ONLY] take achievement away from johnny")
+async def ropl(ctx: commands.Context, user: discord.User, ach: str):
+    await ctx.response.defer(ephemeral=True)
+    if ctx.user.id == evaluser:
+        await revokeuserach(ctx.channel, user, ach)
 
 @tree.command(name="help", description="get help")
 @app_commands.describe(ephemeral = 'make help dismissable', size = 'how extensive help should be')
@@ -2332,6 +2370,42 @@ def save_vars():
     variables.clear()
     variables_user.clear()
 
+async def giveuserach(chnl, user, ach):
+    db = load_db("GLOBAL")
+    db.setdefault("achs", {})
+    db["achs"].setdefault(str(user.id), [])
+
+    if ach in db["achs"][str(user.id)]:
+        return await chnl.send(f"<@{user.id}> you did the thing to get an ach you already have so yeah ok")
+
+    embed = discord.Embed(
+        title="🏆‼️ "+ach,
+        description=cfg["achs"].get(ach, "this achievement does not exists"),
+        color=discord.Color.from_rgb(0x46, 0x78, 0x52)
+    )
+
+    db["achs"][str(user.id)].append(ach)
+    await chnl.send(content=f"<@{user.id}> you got an ach i guess", embed=embed)
+    save_db("GLOBAL", db)
+
+async def revokeuserach(chnl, user, ach):
+    db = load_db("GLOBAL")
+    db.setdefault("achs", {})
+    db["achs"].setdefault(str(user.id), [])
+
+    if not ach in db["achs"][str(user.id)]:
+        return await chnl.send(f"<@{user.id}> you would've lost an ach but you didnt have it so life goes on ig")
+
+    embed = discord.Embed(
+        title="<:bowomp:1397417015047618621>😭 "+ach,
+        description=cfg["achs"].get(ach, "this achievement does not exists"),
+        color=discord.Color.from_rgb(0xFF-0x46, 0xFF-0x78, 0xFF-0x52)
+    )
+
+    db["achs"][str(user.id)].remove(ach)
+    await chnl.send(content=f"<@{user.id}> you LOST an ach rip", embed=embed)
+    save_db("GLOBAL", db)
+
 # --- events --- #
 
 @bot.event
@@ -2568,6 +2642,14 @@ async def on_message(message: discord.Message):
             h = search_acronym(cmdpref[7:].lower())
             return await message.reply(h)
 
+        elif "give me an achievement" in cmdpref.lower():
+            chance = 5 + cmdpref.count("PLEASE")
+            randm = random.randint(0, 99)
+            if chance >= randm:
+                await giveuserach(message.channel, message.author, "beggar")
+            else:
+                return await message.reply(random.choice(cfg["begMessages"]))
+
         elif cmdpref.lower().startswith("ai "):
             await genaislop(message, cmdpref[3:])
 
@@ -2619,7 +2701,7 @@ async def on_message(message: discord.Message):
 
                         data, attachment = await downloadurl(larp)
                         if data is None:
-                            await message.reply(attachment)
+                            return await message.reply(attachment)
             else:
                 hist = [msg async for msg in message.channel.history(limit=10)]
                 for msg in hist:
