@@ -86,6 +86,8 @@ aliases["matchcase"] = "=="
 aliases["MATCH"] = "=="
 aliases["MATCHCASE"] = "=="
 
+memesfolder = '/home/mari/Pictures/'
+
 minesweepere = {}
 minesweepere["M"] = '||💥||'
 minesweepere["0"] = '||▫️||'
@@ -1349,6 +1351,23 @@ async def fuck_cmd(ctx: commands.Context):
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
+@tree.command(name="delete", description="delete message from unimeter")
+async def add(ctx: discord.Interaction, message_id: str):
+    try:
+        if not ctx.user.id in [422195092225261568, 986132157967761408] and not ctx.user.guild_permissions.manage_guild:
+            return await ctx.response.send_message("no permission", ephemeral=True)
+        await ctx.response.defer(ephemeral=True)
+        message = await ctx.channel.fetch_message(int(message_id))
+        if message.author.id == bot.user.id:
+            await message.delete()
+            await ctx.followup.send("yeah ok liberal")
+        else:
+            await ctx.followup.send("no")
+    except Exception as e:
+        await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+# --- context menu ---
+
 @app_commands.context_menu(name="convertapf")
 @app_commands.user_install()
 @app_commands.allowed_installs(guilds=True, users=True)
@@ -1646,7 +1665,7 @@ async def convertbruh(interaction: discord.Interaction, message: discord.Message
 @app_commands.user_install()
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
-async def convertbruh(interaction: discord.Interaction, message: discord.Message):
+async def toembed(interaction: discord.Interaction, message: discord.Message):
     try:
         await interaction.response.defer()
     except Exception as e:
@@ -1671,18 +1690,27 @@ async def convertbruh(interaction: discord.Interaction, message: discord.Message
     pil_supported_extensions = {ex for ex, f in exts.items() if f in Image.OPEN}
 
     try:
-        if avatar.content_type in ("image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"):
+        kreisi = False
+        if avatar.content_type in ("image/png", "image/jpeg", "image/gif", "image/webp"):
             return await interaction.followup.send("it should already embed correctly, no need to convert.")
         # apftool formats
         elif ext in apftool.extensions_all:
-            img = apftool.decodeany(data, returnImageObject = True)
+            img = apftool.decodeany(data, returnImageObject = False)
             animated = False
-            if type(img) == list:
-                img = img[0] # discard animation
+            kreisi = True
+            gif = img.startswith(b"GIF8")
+            webp = img.startswith(b"RIFF")
+            if gif:
+                ext = ".gif"
+            elif webp:
+                ext = ".webp"
+            else:
+                ext = ".png"
         elif ext in pil_supported_extensions:
             img = Image.open(io.BytesIO(data))
             img.load()
             animated = getattr(img, "is_animated", False)
+            print(animated)
             if animated:
                 frames = []
                 deltas = []
@@ -1690,14 +1718,23 @@ async def convertbruh(interaction: discord.Interaction, message: discord.Message
                     frames.append(frame.copy())
                     deltas.append(frame.info.get("duration", img.info.get("duration", 0)))
         else:
-            return await interaction.followup.send("Supported Types: JXL, OTB, WBMP, APF, APF2, BRUH, BLP, BMP, DDS, DIB, EPS, ICNS, ICO, IM, MPO, MSP, PCX, PPM, QOI, SGI, SPIDER, TGA, XBM, CUR, DCX, FITS, FLI, FLC, FPX, FTEX, GBR, GD, IMT, IPTC, NAA, MCIDAS, MIC, PCD, PIXAR, PSD, SUN, WAL, WMF, EMF, XPM, or XV image.")
+            return await interaction.followup.send("Supported Types: JXL, MQIF, OTB, WBMP, APF, APF2, BRUH, BLP, BMP, DDS, DIB, EPS, ICNS, ICO, IM, MPO, MSP, PCX, PPM, QOI, SGI, SPIDER, TGA, XBM, CUR, DCX, FITS, FLI, FLC, FPX, FTEX, GBR, GD, IMT, IPTC, NAA, MCIDAS, MIC, PCD, PIXAR, PSD, SUN, WAL, WMF, EMF, XPM, or XV image.")
 
-        img = img.convert("RGBA")
-        imageData = io.BytesIO()
-        img.save(imageData, format='PNG')
-        ext = ".png"
-        png_bytes = imageData.getvalue()
-        if len(png_bytes) > 5_000_000:
+        if not kreisi:
+            img = img.convert("RGBA")
+            imageData = io.BytesIO()
+            if animated:
+                frames[0].save(imageData, format='WebP', lossless=True, save_all=True, append_images=frames[1:], duration=deltas, loop=0)
+            else:
+                img.save(imageData, format='WebP', lossless=True)
+            ext = ".WebP"
+            png_bytes = imageData.getvalue()
+        else:
+            png_bytes = img
+
+        if len(png_bytes) > 10485760:
+            if kreisi:
+                img = apftool.decodeany(data, returnImageObject = True)
             del imageData
             del png_bytes
             img = img.convert("RGB")
@@ -1705,7 +1742,7 @@ async def convertbruh(interaction: discord.Interaction, message: discord.Message
             img.save(imageData, format='JPEG', quality=80)
             ext = ".jpg"
             png_bytes = imageData.getvalue()
-            if len(png_bytes) > 10_000_000:
+            if len(png_bytes) > 10485760:
                 del imageData
                 del png_bytes
                 w, h = img.size
@@ -1727,7 +1764,7 @@ async def convertbruh(interaction: discord.Interaction, message: discord.Message
 
     except Exception as e:
         await interaction.followup.send(f"conversion failed because of {e}")
-bot.tree.add_command(convertbruh)
+bot.tree.add_command(toembed)
 
 @app_commands.context_menu(name="checksums")
 @app_commands.user_install()
@@ -2651,11 +2688,14 @@ async def on_message(message: discord.Message):
             h = search_acronym(cmdpref[7:].lower())
             return await message.reply(h)
 
-        elif "give me an achievement" in cmdpref.lower():
+        elif "give me a" in cmdpref.lower():
             chance = 5 + cmdpref.count("PLEASE")
             randm = random.randint(0, 99)
             if chance >= randm:
-                await giveuserach(message.channel, message.author, "beggar")
+                if "an achievement" in cmdpref.lower():
+                    await giveuserach(message.channel, message.author, "beggar")
+                else:
+                    await message.reply(f"fine, here's your **{cmdpref[10:].replace("PLEASE", "").replace("\n", "").strip()}**")
             else:
                 return await message.reply(random.choice(cfg["begMessages"]))
 
@@ -3027,6 +3067,20 @@ async def on_message(message: discord.Message):
                 await message.reply(hfsdf.replace("Make sure the Shape has the necessary read permissions for this channel.", ""))
             else:
                 await message.reply("WHAT !")
+
+        elif cmdpref.lower().startswith("generate an image of "):
+            prompt = cmdpref[21:]
+            emojis = message.guild.emojis
+            n = await message.reply(f"Here is the image of {prompt} you requested: {random.choice(emojis)}{random.choice(emojis)}{random.choice(emojis)}")
+
+            files = [f for f in os.listdir(memesfolder) if os.path.isfile(os.path.join(memesfolder, f)) and os.path.splitext(f)[1].lower() in {".jpg", ".jpeg", ".png", ".avif", ".webp"} and os.path.getsize(os.path.join(memesfolder, f)) < 10 *1024*1024]
+
+            if files:
+                path = random.choice(files)
+                ffwoepgw = discord.File(memesfolder+path)
+                await n.reply(file=ffwoepgw)
+            else:
+                await n.reply("https://cdn.discordapp.com/attachments/1495627166468276244/1530269734841352324/i_am_very_good_at_it.webp")
 
         elif message.author.id == evaluser:
             if cmdpref.lower().startswith("print"):
