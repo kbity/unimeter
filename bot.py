@@ -1,7 +1,7 @@
 from __future__ import annotations
 # --- imports --- #
 
-import discord, traceback, random, json, traceback, os, re, asyncio, datetime, math, io, time, sys, apftool, base1114112, hashlib, subprocess, aiohttp, libcaca, markovify, gzip, pillow_jxl
+import discord, traceback, random, json, traceback, os, re, asyncio, datetime, math, io, time, sys, apftool, base1114112, hashlib, subprocess, aiohttp, libcaca, markovify, gzip, pillow_jxl, traceback
 from discord import app_commands
 from discord.ext import commands, tasks
 from discord.ext.commands import has_permissions, MissingPermissions
@@ -10,6 +10,7 @@ from os import listdir
 from os.path import isfile, join
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
+from ppmgen import ppm_from_list, blank_bitmap_list
 from PIL import Image, ImageSequence
 from types import SimpleNamespace
 from urllib.parse import urlparse
@@ -20,6 +21,10 @@ os.makedirs("tags", exist_ok=True) # per-server tags and config
 os.makedirs("snapins", exist_ok=True) # modules
 os.makedirs("flowdata", exist_ok=True) # flowmeter data
 os.makedirs("var", exist_ok=True) # per-server variable backup file
+
+mariyap = []
+
+peacock_mode = False
 
 def load_config():
     try:
@@ -52,6 +57,14 @@ bot = commands.Bot(command_prefix='uni!', intents=intents)
 tree = bot.tree
 doingJXL = 0
 mariqueue = {}
+
+seed = "916175156783426845324125956"
+
+hirachars = ['あ', 'い', 'う', 'え', 'お', 'か', 'き', 'く', 'け', 'こ', 'が', 'ぎ', 'ぐ', 'げ', 'ご', 'さ', 'し', 'す', 'せ', 'そ', 'ざ', 'じ', 'ず', 'ぜ', 'ぞ', 'た', 'ち', 'つ', 'て', 'と', 'だ', 'ぢ', 'づ', 'で', 'ど', 'な', 'に', 'ぬ', 'ね', 'の', 'は', 'ひ', 'ふ', 'へ', 'ほ', 'ば', 'び', 'ぶ', 'べ', 'ぼ', 'ぱ', 'ぴ', 'ぷ', 'ぺ', 'ぽ', 'ま', 'み', 'む', 'め', 'も', 'や', 'ゆ', 'よ', 'ら', 'り', 'る', 'れ', 'ろ', 'わ', 'を', 'ん', 'きゃ', 'きゅ', 'きょ', 'ぎゃ', 'ぎゅ', 'ぎょ', 'しゃ', 'しゅ', 'しょ', 'じゃ', 'じゅ', 'じょ', 'ちゃ', 'ちゅ', 'ちょ', 'にゃ', 'にゅ', 'にょ', 'ひゃ', 'ひゅ', 'ひょ', 'びゃ', 'びゅ', 'びょ', 'ぴゃ', 'ぴゅ', 'ぴょ', 'みゃ', 'みゅ', 'みょ', 'りゃ', 'りゅ', 'りょ']
+
+listofwords = None
+with open('words.txt', 'r') as f:
+    listofwords = f.read().splitlines()
 
 snapins = []
 snaps = False
@@ -812,6 +825,32 @@ async def logchannel(ctx: commands.Context, channel: discord.TextChannel):
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
+@tree.command(name="word-salad", description="are you a chef? because you are good at making word salad")
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+@app_commands.describe(words = 'number of words isnt that crazy')
+async def cmd_word_salad(ctx: commands.Context, words: int = None):
+    try:
+        if words is None:
+            words = random.randint(6,34)
+        salad = ""
+        for _ in range(words):
+            salad += " "+random.choice(listofwords)
+        await ctx.response.send_message(salad[:2000] or "?")
+    except Exception as e:
+        await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+@tree.command(name="do-nothing", description="does nothing   i think")
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def cmd_do_nothing(ctx: discord.Interaction):
+    try:
+        await ctx.response.send_message("ℹ️ please wait while I do nothing...")
+        await asyncio.sleep(random.randint(1,8))
+        await ctx.edit_original_response(content="✅ i did nothing without error")
+    except Exception as e:
+        await ctx.channel.send(f"500 internal server error\n-# {e}")
+
 #@tree.command(name="unkreisichannel", description="sets a channel for not spawning kreisicoins")
 #@discord.app_commands.default_permissions(manage_guild=True)
 #@app_commands.describe(channel = 'channel to use for logging')
@@ -990,7 +1029,7 @@ async def poland(ctx: commands.Context, msg: str, replyid: str = None, replyping
         if attachment:
             data = await attachment.read()
             buffer = io.BytesIO(data)
-            file = discord.File(fp=buffer, filename=f"UNIMETER_{attachment.filename}")
+            file = discord.File(fp=buffer, filename=attachment.filename)
         if replyid:
             try:
                 replyto = await ctx.channel.fetch_message(replyid)
@@ -1034,6 +1073,139 @@ async def poland(ctx: commands.Context, emoji: str, msgid: str):
 async def wtf(ctx: commands.Context, thing: str):
     h = search_acronym(thing.lower())
     return await ctx.response.send_message(h)
+
+@tree.command(name="mkimg", description="generates image with math.")
+@app_commands.describe(r = 'red channel function, or grayscale', g = 'green channel function', b = 'why would this be any different', w = 'width', h = 'height', usefloat = 'sets the thing to use floats', basecolor = 'background color. note that the function resets these, not overrides.')
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def wtf(ctx: commands.Context, r: str, g: str = "r", b: str = "r", w: int=256, h: int=256, usefloat: bool = False, basecolor: str = "#000000"):
+    try:
+        if "." in r:
+            return await ctx.response.send_message("no")
+        if "." in g:
+            return await ctx.response.send_message("no")
+        if "." in b:
+            return await ctx.response.send_message("no")
+
+        if w*h > 1048576:
+            return await ctx.response.send_message("not that big")
+
+        await ctx.response.defer()
+
+        basecolor = basecolor.replace("#", "")
+        br, bg, bb = int(basecolor[0:2], 16), int(basecolor[2:4], 16), int(basecolor[4:6], 16)
+
+        bitmap = await asyncio.to_thread(mkimg, r, g, b, w, h, usefloat, br, bg, bb)
+
+        ppm = ppm_from_list(bitmap)
+        image = Image.open(io.BytesIO(ppm))
+        pngprobably = io.BytesIO()
+        image.save(pngprobably, format="PNG")
+        png_bytes = pngprobably.getvalue()
+
+        filrf = discord.File(io.BytesIO(png_bytes), filename="vrombler.png")
+        await ctx.followup.send(file=filrf)
+    except Exception as e:
+        await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+def clamp(n, min, max):
+    if n < min:
+        return min
+    elif n > max:
+        return max
+    else:
+        return n
+
+def safefrac(i: int, p: int = None):
+    if p is None:
+        p = len(str(i))-1
+    return i/10**p
+
+def mkimg(r, g, b, w, h, usefloat=False, br=0, bg=0, bb=0):
+    bitmap = blank_bitmap_list(w, h)
+    srandom = random.Random(seed)
+
+    for y in range(h):
+        for x in range(w):
+            if x == 0:
+                lr, lg, lb = br,bg,bb
+            else:
+                lr, lg, lb = bitmap[y][x-1]
+
+            if y == 0:
+                ur, ug, ub = br,bg,bb
+            else:
+                ur, ug, ub = bitmap[y-1][x]
+
+            if y == 0 or x == 0:
+                cr, cg, cb = br,bg,bb
+            else:
+                cr, cg, cb = bitmap[y-1][x-1]
+
+            if y == 0 or x == w-1:
+                ir, ig, ib = br,bg,bb
+            else:
+                ir, ig, ib = bitmap[y-1][x+1]
+
+            globs = {"x": x, "y": y, "p": (y*w)+x, "r": br, "g": bg, "b": bb, "lr": lr, "lg": lg, "lb": lb, "ur": ur, "ug": ug, "ub": ub, "cr": cr, "cg": cg, "cb": cb, "min": min, "max": max, "int": int, "pi": math.pi, "e": math.e, "tau": math.tau, "sin": math.sin, "cos": math.cos, "tan": math.tan, "sqrt": math.sqrt, "cbrt": math.cbrt, "log": math.log, "rand": srandom.random, "randint": srandom.randint, "srand": srandom.random(), "floor": math.floor, "ceil": math.ceil, "round": round, "abs": abs, "w": w, "h": h, "ir": ir, "ig": ig, "ib": ib, "clamp": clamp, "br": br, "bg": bg, "bb": bb, "asin": math.asin, "acos": math.acos, "atan": math.atan, "atan2": math.atan2, "lcm": math.lcm, "gcd": math.gcd, "fabs": math.fabs, "fma": math.fma, "nx": x/w, "ny": y/h, "hypot": math.hypot, "frac": safefrac}
+
+            if usefloat:
+                rf = eval(r,globals=globs)
+                rp = clamp(round((rf+1)*127.5), 0, 255)
+                globs["r"] = rf
+            else:
+                rp = int(eval(r,globals=globs))%256
+                globs["r"] = rp
+
+            if usefloat:
+                gf = eval(g,globals=globs)
+                gp = clamp(round((gf+1)*127.5), 0, 255)
+                globs["g"] = gf
+            else:
+                gp = int(eval(g,globals=globs))%256
+                globs["g"] = gp
+
+            if usefloat:
+                bf = eval(b,globals=globs)
+                bp = clamp(round((bf+1)*127.5), 0, 255)
+            else:
+                bp = int(eval(b,globals=globs))%256
+
+            bitmap[y][x] = (rp, gp, bp)
+
+    return bitmap
+
+@tree.command(name="mkimg-help", description="how to make img?")
+@app_commands.describe()
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+async def wtf(ctx: commands.Context):
+    h = """
+this is a simple image generator that uses a restricted python eval with some math and variables based on previous pixels available.
+by default, outputs should be between 0 and 255 (wrapping is applied), but float mode makes it -1.0 to 1.0 (clamping is applied)
+random values are determinisitc and based on a seed
+
+--- positional ---
+x - current pixel X
+y - current pixel Y
+p - current position
+w - total width, user set
+h - total height, user set
+nx, ny - floats based on x/w and y/h
+--- previous pixel values ---
+r - calculated red for current pixel (0 in r)
+g - calculated green for current pixel (0 in r and g)
+b - always set to blue's base value
+br, bg, bb - base pixel values
+lr, lg, lb - pixel values of left pixel (set to base value if on left edge)
+ur, ug, ub - pixel values of above pixel (set to base value if on top)
+cr, cb, cg - pixel values of pixel to the top left (set to base value on both edges)
+ir, ib, ig - pixel values of pixel to the top right (set to base value on both edges)
+--- available functions/constants from builtins, math, random, and custom ---
+functions: min, max, int, sin, cos, tan, sqrt, cbrt, log, rand (random.random), randint, floor, ceil, round, abs, clamp(n, min, max), frac(input, number_of_points), asin, acos, atan, atan2, lcm, gcd, fabs, fma, hypot
+constants: srand (random float made by rand set for all 3 pixels), pi, e, tau
+"""
+    await ctx.response.send_message(h)
 
 # this command is stolen from cat bot but who cares
 @bot.tree.command(description="Change Unimeter avatar")
@@ -1363,6 +1535,29 @@ async def add(ctx: discord.Interaction, message_id: str):
             await ctx.followup.send("yeah ok liberal")
         else:
             await ctx.followup.send("no")
+    except Exception as e:
+        await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+@tree.command(name="channel-activity", description="how active is a certain channel")
+@app_commands.describe(channel = 'i am the milkman.')
+async def memorybox_cmd(ctx: commands.Context, channel: discord.TextChannel = None):
+    if channel is None:
+        channel = ctx.channel
+    try:
+        await ctx.response.defer(ephemeral=False)
+        try:
+            search = await bot.http.request(discord.http.Route("GET", f"/guilds/{ctx.guild.id}/messages/search?channel_id={channel.id}"))
+        except Exception:
+            return await ctx.followup.send("Error")
+        total_results = search.get('total_results', 0)
+        if total_results == 0:
+            return await ctx.followup.send("this channel has NEVER been used <:thubm_what:1150405177464070144>")
+        time = discord.utils.snowflake_time(channel.id).timestamp()
+        ctime = datetime.now().timestamp()
+        rtime = ctime-time
+        totaldays = rtime / 86400
+        msgpd = total_results / totaldays
+        await ctx.followup.send(f"`#{channel}` has had **{round(msgpd, 2)}** messages per day.\n-# channel has existed for **{round(totaldays, 2)}** days and has had **{total_results}** messages.")
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
@@ -1802,6 +1997,15 @@ bot.tree.add_command(checksums)
 
 # --- misc functions --- #
 
+def numprogresssteps(steps: int, total: int, current: int):
+    precent = current/total
+    if precent >= 1:
+        return steps
+    elif precent <= 0:
+        return 0
+    else:
+        return round(precent*steps)
+
 class DummyMessage:
     def __init__(self, interaction: discord.Interaction, content: str, user: discord.User):
         self.content = content
@@ -2073,6 +2277,8 @@ async def resolveoutcome(message, fragments):
             try:
                 if response:
                     await message.add_reaction(response.strip())
+            except discord.Forbidden as e:
+                print(e)
             except Exception as e:
                 print(e)
                 try:
@@ -2365,7 +2571,7 @@ def randomsplash(sid: int = None):
     if sid > len(cfg["startupMessages"]):
         return f"limit is {len(cfg['startupMessages'])}"
     else:
-        return cfg["startupMessages"][sid-1].replace("{len(splashes)}", str(len(cfg['startupMessages'])))
+        return cfg["startupMessages"][sid-1].replace("{len(splashes)}", str(len(cfg['startupMessages']))).replace("{chanceforsplash151}", f"{round(100/len(cfg['startupMessages']), 3)}%")
 
 def load_vars_for_guild(gid: int):
     global variables
@@ -2470,7 +2676,12 @@ async def on_ready():
         print("Unimeter: Rewritten Source Code logged in!")
         for chanel in cfg["startupMessageChannel"]:
             startup = bot.get_channel(int(chanel))
-            await startup.send(randomsplash())
+            spla = randomsplash()
+            h = None
+            if "kbity/unimeter" in spla:
+                h=discord.File("bot.py")
+
+            await startup.send(spla, file=h)
 
         maritasks = {}
         # change status every 1 hour, at 0:00 UTC, 6:00 UTC, 12:00 UTC, 18:00 UTC, etc...
@@ -2491,7 +2702,11 @@ async def on_ready():
 async def on_message(message: discord.Message):
     global cfg
     global doingJXL
+    global peacock_mode
+
     if message.author.id == bot.user.id:
+        if peacock_mode:
+            await message.add_reaction("🦚")
         return
     if str(message.author.id) in cfg["blockedUsers"]:
         return
@@ -2536,6 +2751,26 @@ async def on_message(message: discord.Message):
             cmdpref = message.content[splitlen:]
             movement = True
             break
+
+    #if message.author.id == 422195092225261568 and message.guild.id == 1191449546153279538:
+    #    global mariyap
+    #    now = datetime.now().timestamp()
+    #    mariyap.append(now)
+    #    mariyap = mariyap[-3:]
+    #    mari_is_being_annoying = True
+    #    if len(mariyap) >= 3:
+    #        for x in mariyap:
+    #            if not x > now-60:
+    #                mari_is_being_annoying = False
+    #                break
+    #    else:
+    #        mari_is_being_annoying = False
+    #    if mari_is_being_annoying:
+    #        await message.delete()
+    #        msg = await message.channel.send("<@422195092225261568> you've reached your limit on talking, shut the fuck up.")
+    #        await asyncio.sleep(10)
+    #        await msg.delete()
+    #        return
 
     if message.content.lower().startswith("hey unimeterai "):
         return await genaislop(message, message.content[15:])
@@ -2675,8 +2910,9 @@ async def on_message(message: discord.Message):
                 return await message.reply(f"this tag is already lacks existance <:thubm_what:1150405177464070144>")
             else:
                 ambi = "ambiguous tag label, please remove the tag you want to update specifically and create anew:\n```\n"
-                for tag in tagses:
-                    ambi += f"{tag}\n"
+                for index, tag in enumerate(db["tags"]):
+                    if tag in tagses:
+                        ambi += f"{index}. {tag}\n"
                 ambi += "```"
                 return await message.reply(ambi[:2000])
 
@@ -3057,6 +3293,34 @@ async def on_message(message: discord.Message):
             else:
                 await message.reply("no")
 
+        elif cmdpref.lower().startswith("comply with the agpl"):
+            h=discord.File("bot.py")
+            await message.reply(file=h)
+
+        elif cmdpref.lower().startswith("enable peacock mode"):
+            if not str(message.author.id) in cfg["allowedModuleEditors"]:
+                await message.reply("who the fuck are you to tell me to enable peacock mode??")
+            elif peacock_mode:
+                await message.reply("🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚")
+            else:
+                peacock_mode = True
+                await message.reply("🦚 Mode: **ON**")
+
+        elif cmdpref.lower().startswith("disable peacock mode"):
+            if not str(message.author.id) in cfg["allowedModuleEditors"]:
+                await message.reply("who the fuck are you to tell me to disable peacock mode??")
+            elif not peacock_mode:
+                await message.reply("🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚🦚")
+            else:
+                peacock_mode = False
+                await message.reply("🦚 Mode: **off**")
+
+        elif cmdpref.lower().startswith("am i trusted"):
+            if str(message.author.id) in cfg["allowedModuleEditors"]:
+                await message.reply("yeah you are isnt that so seen-zhuh i stole pizza from icosahedron's pet chicken named tony btw")
+            else:
+                await message.reply(random.choice(cfg["begMessages"]))
+
         elif cmdpref.lower().startswith("act like mari2bnr ps3 edition"):
             hfsdf = ""
             tries = 0
@@ -3095,30 +3359,23 @@ async def on_message(message: discord.Message):
                     except Exception:
                         pass
 
-            elif cmdpref.lower().startswith("eval"):
-                # complex eval, multi-line + async support
-                # requires the full `await message.channel.send(2+3)` to get the result
-                # (c) lia milenakos, this code snippet is provided under the AGPL License https://github.com/milenakos/cat-bot/
+            elif cmdpref.lower().startswith("eval") or cmdpref.lower().startswith("publically execute"):
+                to_execute = message.content.splitlines()[1:] # discard first line
+                to_exec = []
+                for h in to_execute:
+                    if h.startswith("`"):
+                        continue
+                    else:
+                        to_exec.append(f"    {h}\n")
 
-                # async def go():
-                #  <stuff goes here>
-                #
-                # try:
-                #  bot.loop.create_task(go())
-                # except Exception:
-                #  await message.reply(traceback.format_exc())
-
-                silly_billy = cmdpref[(len("eval ")):]
-
-                spaced = ""
-                for i in silly_billy.split("\n"):
-                    spaced += "  " + i + "\n"
-
-                intro = "async def go(message, bot):\n try:\n"
-                ending = "\n except Exception:\n  await message.reply(traceback.format_exc())\nbot.loop.create_task(go(message, bot))"
-
-                complete = intro + spaced + ending
-                exec(complete)
+                toexec = "global mari_kepler\nasync def mari_kepler(message):\n"+"".join(to_exec)
+                print(toexec)
+                exec(toexec)
+                try:
+                    await mari_kepler(message)
+                except Exception as e:
+                    fuck = ''.join(traceback.format_exception(None, e, e.__traceback__))
+                    await message.reply(f"```\n{fuck[:1980]}\n```")
 
             elif cmdpref.lower().startswith("restart"):
                 print("bot restart has been triggered...")
@@ -3198,36 +3455,44 @@ async def on_message(message: discord.Message):
 #                db["kcs"][str(message.channel.id)] = 0
 #                save_db(message.guild.id, db)
 #                await message.channel.send(f"**{message.author.name}** just got **{counted}** kreisicoins")
-        if message.content.lower().startswith("doas "): # doas terminal
-            command = message.content.lower()[5:]
-            fragments = command.split()
-            if not str(message.author.id) in cfg["allowedModuleEditors"]:
-                return await message.reply("иди нахуй")
-            if fragments[0] == "rm":
-                if fragments[1].startswith("-") and "r" in fragments[1] and "f" in fragments[1]:
-                    if fragments[2].startswith("/") and fragments[2].endswith("/*"):
-                        userID = fragments[2][1:-2]
-                        try:
-                            member = await message.guild.fetch_member(int(userID))
-                        except Exception:
-                            return
-                        removable_roles = [
-                            role for role in member.roles
-                            if role != message.guild.default_role
-                            and role < message.guild.me.top_role
-                        ]
-                        await member.remove_roles(*removable_roles, reason=f"rm -rf'd by {message.author}")
-                        await message.add_reaction("✅")
+#        if message.content.lower().startswith("doas "): # doas terminal
+#            command = message.content.lower()[5:]
+#            fragments = command.split()
+#            if not str(message.author.id) in cfg["allowedModuleEditors"]:
+#                return await message.reply("иди нахуй")
+#            if fragments[0] == "rm":
+#                if fragments[1].startswith("-") and "r" in fragments[1] and "f" in fragments[1]:
+#                    if fragments[2].startswith("/") and fragments[2].endswith("/*"):
+#                        userID = fragments[2][1:-2]
+#                        try:
+#                            member = await message.guild.fetch_member(int(userID))
+#                        except Exception:
+#                            return
+#                        removable_roles = [
+#                            role for role in member.roles
+#                            if role != message.guild.default_role
+#                            and role < message.guild.me.top_role
+#                        ]
+#                        await member.remove_roles(*removable_roles, reason=f"rm -rf'd by {message.author}")
+#                        await message.add_reaction("✅")
 
     #if message.content in cfg["startupMessages"]:
     #    await message.reply("https://media.discordapp.net/attachments/1163847466014220339/1276483659234410619/convert.gif")
+    if bot.user in message.mentions and message.content == "失せろ":
+        if message.reference:
+            msg = await message.channel.fetch_message(message.reference.message_id)
+            if msg.content in cfg["startupMessages"]:
+                if msg.author == bot.user:
+                    hirastring = ""
+                    for _ in range(random.randint(1, 102)):
+                        hirastring+=random.choice(hirachars)
+                    await msg.edit(content=hirastring)
 
 @bot.event
 async def on_raw_reaction_add(payload):
     if payload.emoji.name and payload.emoji.name == "taipinge":
         channel = bot.get_channel(payload.channel_id)
-        message = await channel.fetch_message(payload.message_id)
-        if message.author.id == bot.user.id:
+        if payload.author_id == bot.user.id:
             await channel.send("Every day, over 5000 picardias have to type a 5447-page essay and lose their sanity. Make that number less and save a picardia's sanity by unreacting the taipinge emoji. #TeamPicardias")
 
 # --- whatever this is --- #
@@ -3282,7 +3547,7 @@ class MenuView(discord.ui.View):
 # --- task loops ---
 @tasks.loop(minutes = 10)
 async def saveloop():
-    save_vars
+    save_vars()
     print("vars saved.")
 
 # --- login --- #
