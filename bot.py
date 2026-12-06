@@ -1,7 +1,7 @@
 from __future__ import annotations
 # --- imports --- #
 
-import discord, traceback, random, json, traceback, os, re, asyncio, datetime, math, io, time, sys, apftool, base1114112, hashlib, subprocess, aiohttp, libcaca, markovify, gzip, pillow_jxl, traceback
+import discord, traceback, random, json, traceback, os, re, asyncio, datetime, math, io, time, sys, apftool, base1114112, hashlib, subprocess, aiohttp, libcaca, markovify, gzip, pillow_jxl, traceback, statistics, squeeze
 from discord import app_commands
 from discord.ext import commands, tasks
 from discord.ext.commands import has_permissions, MissingPermissions
@@ -22,9 +22,10 @@ os.makedirs("snapins", exist_ok=True) # modules
 os.makedirs("flowdata", exist_ok=True) # flowmeter data
 os.makedirs("var", exist_ok=True) # per-server variable backup file
 
-mariyap = []
+whatgptvictims = []
 
 peacock_mode = False
+buttonlabel_ = "i love unimeter"
 
 def load_config():
     try:
@@ -62,6 +63,7 @@ seed = "916175156783426845324125956"
 
 hirachars = ['あ', 'い', 'う', 'え', 'お', 'か', 'き', 'く', 'け', 'こ', 'が', 'ぎ', 'ぐ', 'げ', 'ご', 'さ', 'し', 'す', 'せ', 'そ', 'ざ', 'じ', 'ず', 'ぜ', 'ぞ', 'た', 'ち', 'つ', 'て', 'と', 'だ', 'ぢ', 'づ', 'で', 'ど', 'な', 'に', 'ぬ', 'ね', 'の', 'は', 'ひ', 'ふ', 'へ', 'ほ', 'ば', 'び', 'ぶ', 'べ', 'ぼ', 'ぱ', 'ぴ', 'ぷ', 'ぺ', 'ぽ', 'ま', 'み', 'む', 'め', 'も', 'や', 'ゆ', 'よ', 'ら', 'り', 'る', 'れ', 'ろ', 'わ', 'を', 'ん', 'きゃ', 'きゅ', 'きょ', 'ぎゃ', 'ぎゅ', 'ぎょ', 'しゃ', 'しゅ', 'しょ', 'じゃ', 'じゅ', 'じょ', 'ちゃ', 'ちゅ', 'ちょ', 'にゃ', 'にゅ', 'にょ', 'ひゃ', 'ひゅ', 'ひょ', 'びゃ', 'びゅ', 'びょ', 'ぴゃ', 'ぴゅ', 'ぴょ', 'みゃ', 'みゅ', 'みょ', 'りゃ', 'りゅ', 'りょ']
 
+
 listofwords = None
 with open('words.txt', 'r') as f:
     listofwords = f.read().splitlines()
@@ -77,7 +79,7 @@ bot.session = None
 # --- quick config --- #
 
 evaluser = int(cfg["allowedModuleEditors"][0])
-detectionTypes = ( "=", "==", "default", "DEFAULT", "author", "startswith", "STARTSWITH", "endswith", "ENDSWITH", "regex", "REGEX", "split", "SPLIT", "channel" )
+detectionTypes = ( "=", "==", "default", "DEFAULT", "author", "startswith", "STARTSWITH", "endswith", "ENDSWITH", "regex", "REGEX", "split", "SPLIT", "channel", "splitword", "SPLITWORD" )
 memoryboxpages = {}
 
 aliases = {} # aliases for tags
@@ -129,7 +131,7 @@ Flowmeter made by tema5002.
 Say *hey unimeter add tag keyword;detection_type;reply;args* to **add new tag**
 Say *hey unimeter remove tag keyword* to **remove tag**
 Say *hey unimeter list tags* to **list existing tags on this server**
-Say *hey flowmeter wtf is <thing>* to find a meaning of acronym
+Say *hey unimeter wtf is <thing>* to find a meaning of acronym
 ### **Tag Arguments**
 - **keyword** - keyword which triggers the reply
 - **detection_type**:
@@ -150,12 +152,13 @@ Say *hey unimeter add tag keyword;detection_type;reply;args* to **add new tag**
 Say *hey unimeter update tag keyword;detection_type;reply;args* to **update already existing tag**
 Say *hey unimeter remove tag keyword* to **remove tag**
 Say *hey unimeter list tags* to **list existing tags on this server**
-Say *hey flowmeter wtf is <thing>* to find a meaning of acronym
+Say *hey unimeter wtf is <thing>* to find a meaning of acronym
 ### **Tag Arguments**
 - **keyword** - keyword which triggers the reply
 - **detection_type** (if uppercase its case sensetive except for =/==):
 - - **default** (or blank) - triggers if **keyword** in message content (not case sensitive)
 - - **split** - triggers only to whole words surrounded by spaces or end of string
+- - **splitword** - triggers only to whole words surrounded by spaces or end of string, ignores punctuation
 - - **=** - match
 - - **==** - exact match (case sensitive)
 - - **startswith** - triggers when **message** starts with **keyword**
@@ -174,17 +177,19 @@ desc["Large"] = """
 bot made by mari2
 Flowmeter made by tema5002.
 ### **Commands**
-Say *hey unimeter add tag keyword;detection_type;reply;args* to **add new tag**
-Say *hey unimeter update tag keyword;detection_type;reply;args* to **update already existing tag**
+Say *hey unimeter add tag keyword;detection_type;reply;arg1;arg2* to **add new tag**
+Say *hey unimeter update tag keyword;detection_type;reply;arg1;arg2* to **update already existing tag**
 Say *hey unimeter remove tag keyword or tag* to **remove tag**
-Say *hey unimeter remove tag_id tag_id* to **remove a tag by id**
+Say *hey unimeter remove tag_id <tag_id>* to **remove a tag by id**
+Say *hey unimeter replace tag <tag_id> keyword;detection_type;reply;arg1;arg2* to **replace a tag with a new one by id**
 Say *hey unimeter list tags* to **list existing tags on this server**
-Say *hey flowmeter wtf is <thing>* to find a meaning of acronym
+Say *hey unimeter wtf is <thing>* to find a meaning of acronym
 ### **Tag Arguments**
 - **keyword** - keyword which triggers the reply
 - **detection_type** (if uppercase its case sensetive except for =/==, and for regex/REGEX which are backwards):
 - - **default** (or blank) - triggers if **keyword** in message content (not case sensitive)
 - - **split** - triggers only to whole words surrounded by spaces or end of string
+- - **splitword** - triggers only to whole words surrounded by spaces or end of string, ignores punctuation
 - - **=** - match
 - - **==** - exact match (case sensitive)
 - - **startswith** - triggers when **message** starts with **keyword**
@@ -194,8 +199,9 @@ Say *hey flowmeter wtf is <thing>* to find a meaning of acronym
 - - **channel** - checks for **channel id** instead of a **keyword**
 - **reply** - a reply
 - **args**
-- - react - if this argument is specified then **reply** must be an emoji
+- - react - if this argument is specified then **reply** must be an emoji or emoji id
 - - delete - deletes the input message and output message
+- - delete_reply - deletes the message replied to by author
 - - remove - deletes only the input message
 - - reply - replies to the message instead of sending in the channel
 - - replyping - replies to the message instead of sending in the channel and pings the author
@@ -205,18 +211,32 @@ Say *hey flowmeter wtf is <thing>* to find a meaning of acronym
 - - OR - process compound conditionals as OR instead of AND
 - - to use a webhook to change the name of unimeter, use *name=NAME* and *avatar=URL*
 - - to forcefully bypass delete's and remove's wait, add arg *nrd* (no remove delay)
-### **Advanced**
+"""
+desc["Advanced"] = """
+### **Advanced Features**
 - to pick replies at random for a message, do [*reply1*,*reply2*,*reply3*] in **square brackets**
-- to get other words used in the message, you can do {args}. you can also do {args0...9} to get specific words
-- to get a random number, use {random} (uses the same calcs as /metronome's mute)
-- to get a the user, use {author}, to get the channel, use {channel}
-- to have a var for the tag or users of the tag, use {var} and {var\\_user} respectively.
-- to increment or decrement vars, use inc\\_var/dec\\_var as an arg.
-- to use a var from other tags use {var\\_*keyword*} and {var\\_*keyword*\\_user}/{var\\_*keyword*USERID} respectively. to increment or decrement these, use inc\\_var\\_*keyword*/dec\\_var\\_*keyword* as an arg.
+- **variables**
+- - to use a variable, use **{$<varname>}**.
+- - to modify this variable, use **$<varname><op><value>**
+- - values are edited relative of the original value, so if $tmp is 7, doing $tmp+5 results in $tmp being 12
+- - supported ops are **=** (assignment), **+** (addition), **-** (subtraction), **\\*** (multiplication), **/** (floor division), **%** (modulo)
+- - you can use the **constants** in variable names and operations to dynamically edit them based on the message
 - **compounding conditionals**
-- - Specified as *&(keyword/detection_type)* or *!(keyword/detection_type)* inside of arguments
-- - & requires the conditional to be true, ! requires it to be false
-- - unless OR is in arguments, every & must be true for the tag to process
+- - Specified as *(keyword/detection_type)* inside of arguments
+- - you can add "!" in front of the detection_type (not keyword) to invert the function
+- - unless OR is in arguments, every conditional must be true for the tag to process. if OR exists, only one must be true.
+- - you can append "ref" to the begining of a detectiontype's label (before a _len thing but after !) to instead check the message the one replies to.
+- - you can also compare the length, word count, or line count of the message by using _len, _wds, or _lin inside a conditional respectively, replacing the underscore with a comparason type and supplying the value to compare to as a keyword (left operand). Supported compare types: **>, =, <, ≥, ≠, ≤**
+### **All Constants**
+* {author}/{authorid} - username or id of author
+* {channel}/{channelid} - name or id of channel
+* {message} - verbatim content of message
+* {year}, {month}, {day}, {hour}, {minute}, {second} - current time (host time)
+* {random}/{randomX} - random number with random order of magnitude. default is 6 digits. X can allow for 1 to 20 digits.
+* {args} - message content without the trigger keyword
+* {argsX} - get single words by position from args
+* {splash} - gets a random splash, for whatever reason
+* {len}, {wds}, {lin} - message length, message word count, and message line count
 """
 
 unimeter_pfp_apf2 = """APERTURE IMAGE FORMAT (c) 1993
@@ -408,6 +428,87 @@ class Kreisicoins(commands.Cog):
         except Exception as e:
             await ctx.channel.send(f"500 internal server error\n-# {e}")
 
+# --- tag management shims ---
+def assemble_tag(keyword, detectiontype=None, payload=None, args=None):
+    if payload is None or detectiontype is None:
+        return keyword
+
+    tag = f"{keyword};{detectiontype};{payload}"
+    if args:
+        tag += f";{args}"
+    return tag
+
+def replace_tag(ctx, tag, tagid, user):
+    db = load_db(ctx.guild.id)
+    db.setdefault("tags", [])
+    if not str(user.id) in cfg["allowedModuleEditors"] and not user.guild_permissions.manage_guild:
+        return "perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>"
+
+    # validation
+    if tagid > len(db["tags"])-1:
+        return "id out of range"
+    if tag in db["tags"]:
+        return "this tag is already exist <:thubm_what:1150405177464070144>"
+        val = validate_tag(tag)
+    if val:
+        return val
+
+    rmtag = db["tags"][tagid]
+    db["tags"][tagid] = tag
+    save_db(ctx.guild.id, db)
+    return f"replaced tag `{rmtag}` with `{tag}` in **{ctx.guild}**"
+
+def add_tag(ctx, tag, user):
+    db = load_db(ctx.guild.id)
+    db.setdefault("tags", [])
+    if not str(user.id) in cfg["allowedModuleEditors"] and not user.guild_permissions.manage_guild:
+        return "perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>"
+
+    # validation
+    if tag in db["tags"]:
+        return "this tag is already exist <:thubm_what:1150405177464070144>"
+    val = validate_tag(tag)
+    if val:
+        return val
+
+    if 'react' in tag.split(';'): # this is fine because it just is
+        fragments = re.split(r'(?<!\\);', tag)
+        emojid = fakenitro_to_emojiid(fragments[2])
+        if emojid is None:
+            return 'not a valid fakenitro url'
+        else:
+            fragments[2] = emojid
+            tag = ';'.join(fragments)
+
+    db["tags"].append(tag)
+    save_db(ctx.guild.id, db)
+    return f"added tag `{tag}` to **{ctx.guild}**"
+
+def validate_tag(tag):
+    if len(re.findall(r'(?<!\\);', tag)) < 2:
+        return "not enough semicolons\nformat: `keyword;detectionType;reply;args`"
+
+    fragments = [f.replace(r'\;', ';') for f in re.split(r'(?<!\\);', tag)]
+
+    if not fragments[1] in detectionTypes and not fragments[1] in aliases and not fragments[1].endswith("len") and not fragments[1].endswith("lin") and not fragments[1].endswith("wds"):
+        return "invalid detection type <:picardia_dead:1122791287360323625>"
+
+    return False
+
+def fakenitro_to_emojiid(thing):
+    if not '/emojis/' in thing or not '.' in thing:
+        return None
+
+    t2 = thing.split('/emojis/')
+    thing = t2[1]
+    t2 = thing.split('.')
+    thing = t2[0]
+
+    if thing.isdigit():
+        return thing
+    else:
+        return None
+
 class TagCmd(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
@@ -421,27 +522,9 @@ class TagCmd(commands.Cog):
     @app_commands.describe(keyword="keyword which triggers the reply", detectiontype="method for detecting keywords, default is containing, = is exact, == is exact case", payload="output the bot sends", args="arguments for the output, example 'react' reacts with an emojis instead of a message. to chain multiple, use ; like in the text commands")
     async def add(self, ctx: discord.Interaction, keyword: str, detectiontype: Literal[*detectionTypes], payload: str, args: str = ""):
         try:
-            db = load_db(ctx.guild.id)
-            db.setdefault("tags", [])
-            if not str(ctx.user.id) in cfg["allowedModuleEditors"] and not ctx.user.guild_permissions.manage_guild:
-                return await ctx.followup.send(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
             await ctx.response.defer(ephemeral=False)
-
-            tage = f"{keyword};{detectiontype};{payload}"
-            if args:
-                tage += f";{args}"
-
-            if len(re.findall(r'(?<!\\);', tage)) < 2:
-                return await ctx.followup.send(f"not enough semicolons\nformat: `keyword;detectionType;reply;args`")
-            fragments = re.split(r'(?<!\\);', tage)
-            fragments = [f.replace(r'\;', ';') for f in fragments]
-            if not fragments[1] in detectionTypes and not fragments[1] in aliases:
-                return await ctx.followup.send(f"invalid detection type <:picardia_dead:1122791287360323625>")
-            if tage in db["tags"]:
-                return await ctx.followup.send(f"this tag is already exist <:thubm_what:1150405177464070144>")
-            await ctx.followup.send(f"added tag `{tage}` to **{ctx.guild}**")
-            db["tags"].append(tage)
-            save_db(ctx.guild.id, db)
+            out = add_tag(ctx, assemble_tag(keyword, detectiontype, payload, args), ctx.user)
+            await ctx.followup.send(out)
         except Exception as e:
             await ctx.channel.send(f"500 internal server error\n-# {e}")
 
@@ -539,6 +622,16 @@ class TagCmd(commands.Cog):
         except Exception as e:
             await ctx.channel.send(f"500 internal server error\n-# {e}")
 
+    @tag.command(name="replace", description="update tag using ID")
+    @app_commands.describe(tagid="ID of the tag to replace", keyword="keyword which triggers the reply", detectiontype="method for detecting keywords, default is containing, = is exact, == is exact case", payload="output the bot sends", args="arguments for the output, example 'react' reacts with an emojis instead of a message. to chain multiple, use ; like in the text commands")
+    async def rem(self, ctx: discord.Interaction, tagid: int, keyword: str, detectiontype: Literal[*detectionTypes], payload: str, args: str = ""):
+        try:
+            await ctx.response.defer(ephemeral=False)
+            out = replace_tag(ctx, assemble_tag(keyword, detectiontype, payload, args), tagid, ctx.user)
+            await ctx.followup.send(out)
+        except Exception as e:
+            await ctx.channel.send(f"500 internal server error\n-# {e}")
+
     @tag.command(name="update", description="replace tag with a new one using the same keyword")
     @app_commands.describe(keyword="keyword which triggers the reply", detectiontype="method for detecting keywords, default is containing, = is exact, == is exact case", payload="output the bot sends", args="arguments for the output, example 'react' reacts with an emojis instead of a message. to chain multiple, use ; like in the text commands")
     async def add(self, ctx: discord.Interaction, keyword: str, detectiontype: Literal[*detectionTypes], payload: str, args: str = ""):
@@ -592,7 +685,7 @@ class TagCmd(commands.Cog):
             tagthing = db["tags"]
             tagthing_escapedlinefeeds = []
             for tag in tagthing:
-                tagthing_escapedlinefeeds.append(tag.replace("\n", "\\n"))
+                tagthing_escapedlinefeeds.append(tag.replace("\\", "\\\\").replace("\n", "\\n"))
 
             tagthingstr = "\n".join(tagthing_escapedlinefeeds)
 
@@ -605,8 +698,9 @@ class TagCmd(commands.Cog):
         except Exception as e:
             await ctx.channel.send(f"500 internal server error\n-# {e}")
 
-    @tag.command(name="import", description="import tags from flowmeter")
-    async def command_import(self, ctx: discord.Interaction):
+    @tag.command(name="import", description="import tags from file")
+    @app_commands.describe(tags_dump="file of dumped tags")
+    async def command_import(self, ctx: discord.Interaction, tags_dump: discord.Attachment):
         try:
             db = load_db(ctx.guild.id)
             db.setdefault("tags", [])
@@ -615,23 +709,34 @@ class TagCmd(commands.Cog):
                 return await ctx.followup.send(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
 
             tagthing = db["tags"]
-            try:
-                sourse = open(f"flowdata/tags/{ctx.guild.id}.txt")
-            except Exception:
-                return await ctx.followup.send("no data to import")
+            #try:
+            #    sourse = open(f"flowdata/tags/{ctx.guild.id}.txt")
+            #except Exception:
+            #    return await ctx.followup.send("no data to import")
+            #flowtags = sourse.read().splitlines()
+            td = await tags_dump.read()
+            flowtags = td.decode().split("\n")
 
-            #tagthing_escapedlinefeeds = [] - we're gonna want to reverse this logic for importing from txt
-            #for tag in tagthing:
-            #    tagthing_escapedlinefeeds.append(tag.replace("\n", "\\n"))
+            tagthing_unescapedlinefeeds = []
+            for tag in flowtags:
+                tagthing_unescapedlinefeeds.append(re.sub(r"\\([\\n])", lambda m: "\n" if m.group(1) == "n" else "\\", tag)) # unescape correctly
 
-            #tagthingstr = "\n".join(tagthing_escapedlinefeeds)
-            flowtags = sourse.read().splitlines()
+            for tag in tagthing_unescapedlinefeeds:
+                splittag = re.split(r'(?<!\\);', tag)
 
-            tagthing += flowtags
-            os.remove(f"flowdata/tags/{ctx.guild.id}.txt")
+                if len(splittag) < 3:
+                    print("Not enough semicolons:", splittag)
+                    pass # ignore tags with not enough fragments
+                elif not splittag[1] in detectionTypes and not splittag[1] in aliases and not splittag[1].endswith("len") and not splittag[1].endswith("lin") and not splittag[1].endswith("wds"):
+                    print("Invalid detection type:", splittag)  # ignore tags with unaccepted dts
+                elif (tag in tagthing):
+                    print("Tag already exists, skipping:", tag)
+                else:
+                    tagthing.append(tag)
+
             save_db(ctx.guild.id, db)
 
-            await ctx.followup.send(f"imported tags to **{ctx.guild}** from flowmeter!")
+            await ctx.followup.send(f"imported tags to **{ctx.guild}** from the file!")
         except Exception as e:
             await ctx.channel.send(f"500 internal server error\n-# {e}")
 
@@ -961,9 +1066,18 @@ async def ping(ctx: commands.Context):
 @app_commands.allowed_installs(guilds=True, users=True)
 @app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
 @app_commands.describe(idn = 'uhhhhhh')
-async def splash(ctx: commands.Context, idn: int = None):
+async def splash(ctx: commands.Context, idn: int = None, raw: bool = False):
     try:
-        await ctx.response.send_message(randomsplash(idn))
+        if raw:
+            await ctx.response.send_message(randomsplash(idn))
+        else:
+            spla, idn = randomsplash(idn, retId=True)
+            embed = discord.Embed(
+                title=f"splash ({idn}/{len(cfg["startupMessages"])})",
+                description=spla,
+                color=discord.Color.from_rgb(0x46, 0x78, 0x52)
+            )
+            await ctx.response.send_message(embed=embed)
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
@@ -1015,6 +1129,43 @@ async def unimeter(ctx: commands.Context, input: str, type: str = "wet"):
         if in_server:
             if str(round((diff/2),1)) == "0.0":
                 await giveuserach(ctx.channel, ctx.user, "perfect precision")
+    except Exception as e:
+        await ctx.channel.send(f"500 internal server error\n-# {e}")
+
+@tree.command(name="rate", description="rate things")
+@app_commands.user_install()
+@app_commands.allowed_installs(guilds=True, users=True)
+@app_commands.allowed_contexts(guilds=True, dms=True, private_channels=True)
+@app_commands.describe(input = 'The item to rate')
+async def unimeter(ctx: commands.Context, input: str):
+    try:
+        await ctx.response.defer(ephemeral=False)
+
+        seed = hash_string(f'#rori{input}fj||2fw')
+
+        rng = random.Random(seed)
+        rand = rng.randint(0,10)
+
+        uf = "<:unimeter:1566792509978583060>"
+        uh = "<:unimeter_half:1566792553477705778>"
+        ue = "<:unimeter_none:1566792589083156670>"
+        ug = "<:unimeter:1371315306735075328>"
+
+        st = ""
+
+        if rand == 10:
+            st = ug*5
+        else:
+            for h in range(5): # 0, 1, 2, 3, 4 |
+                if (h*2)+1 < rand:
+                    st += uf
+                elif (h*2)+1 == rand:
+                    st += uh
+                else:
+                    st += ue
+
+        await ctx.followup.send(f'i would rate {input} {rand/2} unimeters!!! {st}');
+
     except Exception as e:
         await ctx.channel.send(f"500 internal server error\n-# {e}")
 
@@ -1214,7 +1365,7 @@ async def changeavatar(message: discord.Interaction, avatar: Optional[discord.At
     try:
         await message.response.defer()
 
-        if not str(message.user.id) in cfg["allowedModuleEditors"] and not ctx.user.guild_permissions.manage_guild:
+        if not str(message.user.id) in cfg["allowedModuleEditors"] and not message.user.guild_permissions.manage_guild:
             return await message.followup.send(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
 
         if avatar:
@@ -1296,15 +1447,15 @@ async def czech_cmd(ctx: commands.Context, msg: str, user: discord.User = None):
         db = load_db(ctx.guild.id, merge)
         db.setdefault("tags", [])
         tagslist = ""
-        for tag in db["tags"]:
+        for inc, tag in enumerate(db["tags"]):
             fragments = re.split(r'(?<!\\);', tag)
             fragments = [f.replace(r'\;', ';') for f in fragments]
             message = DummyMessage(ctx, msg, user)
             trigger = resolvetag(message, fragments)
             if trigger:
-                trigger = checkargs(message, fragments)
+                trigger = await checkargs(message, fragments)
                 if trigger:
-                    tagslist += f"* {tag}\n"
+                    tagslist += f"`{inc}.` {tag}\n"
 
         if not tagslist:
             return await ctx.followup.send("null <:fluent_bug:1462307350789623902>")
@@ -1391,9 +1542,15 @@ async def revokeach_cmd(ctx: commands.Context, user: discord.User, ach: str):
     if ctx.user.id == evaluser:
         await revokeuserach(ctx.channel, user, ach)
 
+@tree.command(name="gcid", description="this doesn't exist")
+async def gcid(ctx: commands.Context):
+    await ctx.response.defer()
+    h=discord.File("gcid.png")
+    await ctx.followup.send("grapes come in discs", file=h)
+
 @tree.command(name="help", description="get help with unimeter's tag system")
 @app_commands.describe(ephemeral = 'make help dismissable', size = 'how extensive help should be')
-async def help_cmd(ctx: commands.Context, ephemeral: bool = True, size: Literal["Compact", "Normal", "Large"] = "Normal"):
+async def help_cmd(ctx: commands.Context, ephemeral: bool = False, size: Literal["Compact", "Normal", "Large", "Advanced"] = "Normal"):
     try:
         await ctx.response.defer(ephemeral=ephemeral)
         embed = discord.Embed(
@@ -2014,6 +2171,7 @@ class DummyMessage:
         self.guild = interaction.guild
         self.id = None  # optional
         self.created_at = discord.utils.utcnow()
+        self.reference = None
 
 def getfilesize(size: int):
     ext = "B"
@@ -2094,66 +2252,127 @@ async def get_or_create_webhook(ctxchannel, db):
 def orderrandom(orders: int = 6):
     return int((10**random.randint(1, orders))*random.random())
 
+def puncstrip(hetted: list):
+    gift_smirk = []
+    for sleeded in hetted:
+        gift_smirk.append(sleeded.replace(".", "").replace("!", "").replace("?", ""))
+    return gift_smirk
+
 def resolvetag(message, fragments: list, length: str = 2):
+    out = None
+    invert = False
     if len(fragments) > length:
+        if fragments[1].startswith("ref"):
+            return None # tell user to strip ref and fetch the reference message
+        if fragments[1].startswith("!"):
+            invert = True # invert condition
+            fragments[1] = fragments[1][1:]
+        elif fragments[1].startswith("not"):
+            invert = True # invert condition
+            fragments[1] = fragments[1][3:]
+
         if fragments[1] in aliases:
             fragments[1] = aliases[fragments[1]]
 
         if fragments[1] == "=":
-            return message.content.lower() == fragments[0].lower()
+            out = message.content.lower() == fragments[0].lower()
         elif fragments[1] == "==":
-            return message.content == fragments[0]
+            out = message.content == fragments[0]
         elif fragments[1] == "default":
-            return fragments[0].lower() in message.content.lower()
+            out = fragments[0].lower() in message.content.lower()
         elif fragments[1] == "DEFAULT":
-            return fragments[0] in message.content
+            out = fragments[0] in message.content
         elif fragments[1] == "author":
-            return fragments[0] == str(message.author.id)
+            out = fragments[0] == str(message.author.id)
         elif fragments[1] == "channel":
-            return  fragments[0] == str(message.channel.id)
+            out =  fragments[0] == str(message.channel.id)
         elif fragments[1] == "startswith":
-            return message.content.lower().startswith(fragments[0].lower())
+            out = message.content.lower().startswith(fragments[0].lower())
         elif fragments[1] == "STARTSWITH":
-            return message.content.startswith(fragments[0])
+            out = message.content.startswith(fragments[0])
         elif fragments[1] == "endswith":
-            return message.content.lower().endswith(fragments[0].lower())
+            out = message.content.lower().endswith(fragments[0].lower())
         elif fragments[1] == "ENDSWITH":
-            return message.content.endswith(fragments[0])
+            out = message.content.endswith(fragments[0])
         elif fragments[1] == "regex":
-            return bool(re.search(fragments[0], message.content, re.IGNORECASE))
+            out = bool(re.search(fragments[0], message.content, re.IGNORECASE))
         elif fragments[1] == "REGEX":
-            return bool(re.search(fragments[0], message.content))
+            out = bool(re.search(fragments[0], message.content))
         elif fragments[1] == "split":
-            return fragments[0].lower() in message.content.lower().split()
+            out = fragments[0].lower() in message.content.lower().split()
         elif fragments[1] == "SPLIT":
-            return fragments[0] in message.content.split()
+            out = fragments[0] in message.content.split()
+        elif fragments[1] == "splitword":
+            out = fragments[0].lower() in puncstrip(message.content.lower().split())
+        elif fragments[1] == "SPLITWORD":
+            out = fragments[0] in puncstrip(message.content.split())
+
+        elif fragments[1].endswith("len") or fragments[1].endswith("lin") or fragments[1].endswith("wds"):
+            rvl = len(message.content)
+            if fragments[1].endswith("lin"):
+                rvl = len(message.content.splitlines())
+            if fragments[1].endswith("wds"):
+                rvl = len(message.content.split())
+
+            if not fragments[0].isdigit():
+                print (f"Warning: tag \"{fragments[0]};{fragments[1]}\"'s len value is not a valid number!")
+                return None
+
+            cmpt = fragments[1][0]
+            cmpv = int(fragments[0])
+
+            if cmpt == "=":
+                out = (cmpv == rvl)
+            elif cmpt == ">":
+                out = (cmpv > rvl)
+            elif cmpt == "<":
+                out = (cmpv < rvl)
+            elif cmpt == "≠":
+                out = (cmpv != rvl)
+            elif cmpt == "≥":
+                out = (cmpv >= rvl)
+            elif cmpt == "≤":
+                out = (cmpv <= rvl)
+            else:
+                print (f"Warning: tag \"{fragments[0]};{fragments[1]}\"'s len compare mode is not valid!")
+
         else:
             print(f"Warning: tag \"{fragments[0]};{fragments[1]}\" uses an unknown detection type!")
+        return (out != invert)
     else:
-        try:
-            print(f"Warning: tag \"{fragments[0]};{fragments[1]}\" is malformed!")
-        except Exception as e:
-            print(f"Error: tag \"{fragments[0]}\" is malformed!", e)
+        print(f"Error: tag \"{fragments[:2].join(";")}\" is malformed!")
 
-def checkargs(message, fragments):
+async def checkargs(message, fragments):
     ormode = False
     orct = False
     if 'OR' in fragments[3:]:
         ormode = True
 
     for arg in fragments[3:]:
-        if (arg.startswith("!(") or arg.startswith("&(")) and arg.endswith(")"):
+        if (arg.startswith("!(") or arg.startswith("&(") or arg.startswith("(")) and arg.endswith(")"):
             mode = True
             checked = False
+            two = 2
+            if arg[0] == "(":
+                two = 1
+
             if arg[0] == "!":
                 mode = False
-            partition = re.split(r'(?<!\\)\/', arg[2:-1])
+
+            partition = re.split(r'(?<!\\)\/', arg[two:-1])
+
             if not len(partition) == 2:
                 print("compound does not have a forward slash to split on")
                 return False
             partition[0] = partition[0].replace(r'\/', '/')
             partition[1] = partition[1].replace(r'\/', '/')
             checked = resolvetag(message, partition, 1)
+
+            if checked is None and message.reference:
+                msgref = await message.channel.fetch_message(message.reference.message_id)
+                partition[1] = partition[1][3:] # remove "ref"
+                checked = resolvetag(msgref, partition, 1)
+
             if ormode:
                 if checked == mode:
                     orct = True
@@ -2178,7 +2397,7 @@ async def resolveoutcome(message, fragments):
 
     guild = message.guild
 
-    cont = checkargs(message, fragments)
+    cont = await checkargs(message, fragments)
     if not cont:
         return
 
@@ -2197,6 +2416,12 @@ async def resolveoutcome(message, fragments):
 
     vari["author"] = message.author.name
     vari["channel"] = message.channel.name
+    vari["authorid"] = str(message.author.id)
+    vari["channelid"] = str(message.channel.id)
+    vari["message"] = message.content
+    vari["len"] = len(message.content)
+    vari["wds"] = len(message.content.split())
+    vari["lin"] = len(message.content.splitlines())
 
     for fragment in fragments[3:]:
         if "name=" in fragment.lower():
@@ -2218,53 +2443,96 @@ async def resolveoutcome(message, fragments):
         for ct in range(len(arguments)):
             vari[f"args{ct}"] = arguments[ct]
 
+    vari["username"] = message.author.name
+    vari["year"] = str(datetime.now().year)
+
+    months = ["???", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Und"]
+    vari["month"] = months[datetime.now().month]
+
+    vari["day"] = str(datetime.now().day)
+    vari["hour"] = str(datetime.now().hour).zfill(2)
+    vari["minute"] = str(datetime.now().minute).zfill(2)
+    vari["second"] = str(datetime.now().second).zfill(2)
+
     if "{random}" in fragments[2]:
         vari["random"] = orderrandom()
+    for r in range(1,20):
+        if "{random"+str(r)+"}" in fragments[2]:
+            vari["{random"+str(r)+"}"] = orderrandom(r)
 
-    if "inc_var" in fragments[3:]:
-        variables[str(guild.id)].setdefault(fragments[0], 0)
-        variables[str(guild.id)][fragments[0]] += 1
-        save_db(message.guild.id, db)
-    if "inc_var_user" in fragments[3:]:
-        var = variables_user[str(message.guild.id)][str(message.author.id)].setdefault(fragments[0], 0)
-        variables_user[str(message.guild.id)][str(message.author.id)][fragments[0]] += 1
-        save_db(message.guild.id, db)
-    if "dec_var" in fragments[3:]:
-        variables[str(guild.id)].setdefault(fragments[0], 0)
-        variables[str(guild.id)][fragments[0]] -= 1
-        save_db(message.guild.id, db)
-    if "dec_var_user" in fragments[3:]:
-        var = variables_user[str(message.guild.id)][str(message.author.id)].setdefault(fragments[0], 0)
-        variables_user[str(message.guild.id)][str(message.author.id)][fragments[0]] -= 1
-        save_db(message.guild.id, db)
+    if "{splash}" in fragments[2]:
+        vari["splash"] = randomsplash()
+
+    templateargs = False
+    if "tmpargs" in fragments[3:]:
+        templateargs = True
+
+    # preprocess consts
+    for varb in vari:
+        response = response.replace(("{"+varb+"}"),str(vari[varb]))
+
+        for pos, arg in enumerate(fragments[3:]):
+            if arg.startswith("$") or templateargs:
+                fragments[pos+3] = arg.replace(("{"+varb+"}"),str(vari[varb])) # +3 bias to offset indexes 0, 1, and 2 being ignored for itteration
+
+    vari = {}
+
+#    if "inc_var" in fragments[3:]:
+#        variables[str(guild.id)].setdefault(fragments[0], 0)
+#        variables[str(guild.id)][fragments[0]] += 1
+#        save_db(message.guild.id, db)
 
     for arg in fragments[3:]:
-        if arg.startswith("inc_var_"):
-            var = arg[8:]
-            if var:
-                variables[str(guild.id)].setdefault(var, 0)
-                variables[str(guild.id)][var] += 1
-                save_db(message.guild.id, db)
-        if arg.startswith("dec_var_"):
-            var = arg[8:]
-            if var:
-                variables[str(guild.id)].setdefault(var, 0)
-                variables[str(guild.id)][var] -= 1
-                save_db(message.guild.id, db)
+        if arg.startswith("$"):
+            var = arg[1:]
 
-    if "{var}" in fragments[2]:
-        vari["var"] = variables[str(guild.id)].get(fragments[0], 0)
-    if "{var_user}" in fragments[2]:
-        vari["var_user"] = variables_user[str(message.guild.id)][str(message.author.id)].get(fragments[0], 0)
+            ops = ["=", "+", "-", "*", "/", "%"]
+
+            varsplit = ["", "", ""]
+            for i, char in enumerate(var):
+                if char in ops:
+                    varsplit[1]=char
+                    varsplit[2]=var[i+1:]
+                    break
+                else:
+                    varsplit[0]+=char
+
+            if varsplit[1] and varsplit[2]:
+                var = varsplit[0]
+                op = varsplit[1]
+                val = varsplit[2]
+
+                if not (val.isdigit() or (val[1:].isdigit() and val[0] == "-")):
+                    print("Warn: Invalid Variable Operation Value:", val)
+                else:
+                    val = int(val)
+                    variables[str(guild.id)].setdefault(var, 0)
+                    if type(variables) is str:
+                        variables[str(guild.id)][var] = 0
+
+                    if op == "=":
+                        variables[str(guild.id)][var] = val
+                    elif op == "+":
+                        variables[str(guild.id)][var] += val
+                    elif op == "-":
+                        variables[str(guild.id)][var] -= val
+                    elif op == "*":
+                        variables[str(guild.id)][var] = variables[str(guild.id)][var] * val
+                    elif op == "/":
+                        if val == 0:
+                            print("Warn: Division by Zero!")
+                            variables[str(guild.id)][var] = "Infinity or Undefined or something idfk, lmao"
+                        else:
+                            variables[str(guild.id)][var] = variables[str(guild.id)][var] // val
+                    elif op == "%":
+                        variables[str(guild.id)][var] = variables[str(guild.id)][var] % val
+
+                    save_db(message.guild.id, db)
+            else:
+                print("Warn: Invalid Variable Operation:", arg)
 
     for vr in variables[str(guild.id)]:
-        vari[f"var_{vr}"] = variables[str(guild.id)][vr]
-
-    for user in variables_user[str(message.guild.id)]:
-        for vr in variables_user[str(message.guild.id)][user]:
-            vari[f"var_{vr}{user}"] = variables_user[str(message.guild.id)][user][vr]
-            if user == str(message.author.id):
-                vari[f"var_{vr}_user"] = variables_user[str(message.guild.id)][user][vr]
+        vari[f"${vr}"] = variables[str(guild.id)][vr]
 
     for varb in vari:
         response = response.replace(("{"+varb+"}"),str(vari[varb]))
@@ -2275,6 +2543,8 @@ async def resolveoutcome(message, fragments):
     else:
         if "react" in fragments[3:]:
             try:
+                if response.strip().isdigit():
+                    response = "<:reaction:"+response+">"
                 if response:
                     await message.add_reaction(response.strip())
             except discord.Forbidden as e:
@@ -2282,7 +2552,7 @@ async def resolveoutcome(message, fragments):
             except Exception as e:
                 print(e)
                 try:
-                    await message.reply(response.strip())
+                    await message.reply(response.strip(), allowed_mentions=discord.AllowedMentions.none())
                 except Exception as e:
                     print(e)
         elif "replyping" in fragments[3:] and not webhookmode:
@@ -2331,6 +2601,8 @@ async def resolveoutcome(message, fragments):
                 if not "nrd" in fragments[3:]:
                     await asyncio.sleep(5)
                 await message.delete()
+        if "delete_reply" in fragments[3:] and message.reference:
+            await message.channel.get_partial_message(message.reference.message_id).delete()
 
 def generatetaglist(guildId, tage: int = 10, merge: bool = False):
     db = load_db(guildId, merge)
@@ -2338,7 +2610,7 @@ def generatetaglist(guildId, tage: int = 10, merge: bool = False):
     tagslist = ""
     idno = tage-10
     for tag in db["tags"][tage-10:tage]:
-        if len(str(idno+10)) > len(str(idno)):
+        if len(str(idno)) > len(str(idno)):
             padding = " "
         else:
             padding = ""
@@ -2563,15 +2835,22 @@ async def genaislop(message, query: str):
     qh = f'{ai_slop}\n\n{hist}'
     return await message.reply(await query_ollama(qh))
 
-def randomsplash(sid: int = None):
+def randomsplash(sid: int = None, retId: bool = False):
     if sid is None:
-        return random.choice(cfg["startupMessages"]).replace("{len(splashes)}", str(len(cfg['startupMessages'])))
+        sid = random.randint(1, len(cfg["startupMessages"]))
+
     if 1 > sid:
-        return "ok brofork"
-    if sid > len(cfg["startupMessages"]):
-        return f"limit is {len(cfg['startupMessages'])}"
+        spla = "ok brofork"
+    elif sid > len(cfg["startupMessages"]):
+        spla = f"limit is {len(cfg['startupMessages'])}"
     else:
-        return cfg["startupMessages"][sid-1].replace("{len(splashes)}", str(len(cfg['startupMessages']))).replace("{chanceforsplash151}", f"{round(100/len(cfg['startupMessages']), 3)}%")
+        spla = cfg["startupMessages"][sid-1]
+
+    spla = spla.replace("{len(splashes)}", str(len(cfg['startupMessages']))).replace("{chanceforsplash151}", f"{round(100/len(cfg['startupMessages']), 3)}%")
+    if retId:
+        return spla, sid
+    else:
+        return spla
 
 def load_vars_for_guild(gid: int):
     global variables
@@ -2622,13 +2901,16 @@ def save_vars():
     variables.clear()
     variables_user.clear()
 
-async def giveuserach(chnl, user, ach):
+async def giveuserach(chnl, user, ach, ddmsg = True):
     db = load_db("GLOBAL")
     db.setdefault("achs", {})
     db["achs"].setdefault(str(user.id), [])
 
     if ach in db["achs"][str(user.id)]:
-        return await chnl.send(f"<@{user.id}> you did the thing to get an ach you already have so yeah ok")
+        if ddmsg:
+            return await chnl.send(f"<@{user.id}> you did the thing to get an ach you already have so yeah ok")
+        else:
+            return None
 
     embed = discord.Embed(
         title="🏆‼️ "+ach,
@@ -2658,6 +2940,37 @@ async def revokeuserach(chnl, user, ach):
     await chnl.send(content=f"<@{user.id}> you LOST an ach rip", embed=embed)
     save_db("GLOBAL", db)
 
+
+def ping(host):
+    result = subprocess.run(["ping", "-c", "1", "-W", "2", host], capture_output=True, text=True)
+
+    match = re.search(r"time[=<]([\d.]+)\s*ms", result.stdout)
+
+    return float(match.group(1)) if match else None
+
+def list_to_string_list(inputlist):
+    outputlist = []
+    for e in inputlist:
+        if e is None:
+            outputlist.append("FAILED!")
+        else:
+            outputlist.append(str(e))
+    return outputlist
+
+def drop_nones(inputlist):
+    outputlist = []
+    for e in inputlist:
+        if e is None:
+            pass
+        else:
+            outputlist.append(e)
+    return outputlist
+
+def whatgpt(inp: str):
+    h = re.split(r'[.!?]\s', inp)[0]
+    punc =  h+inp[len(h)] if len(inp) > len(h) else h
+    return f"I'm not sure what you mean by \"{punc}\". Could you please clarify?"
+
 # --- events --- #
 
 @bot.event
@@ -2673,15 +2986,23 @@ async def on_ready():
         await bot.add_cog(TagCmd(bot))
         await bot.tree.sync() #<- disabled because commands are registered by unimeter classic (not disabled anymore)
         await changestatus() # changes status
-        print("Unimeter: Rewritten Source Code logged in!")
+        print("Unimeter has now logged in!!!!")
         for chanel in cfg["startupMessageChannel"]:
             startup = bot.get_channel(int(chanel))
+            if startup is None:
+                startup = await bot.fetch_channel(int(chanel))
             spla = randomsplash()
             h = None
             if "kbity/unimeter" in spla:
                 h=discord.File("bot.py")
+            if spla == "searching for a splash message [that doesn't exist](<https://www.youtube.com/watch?v=yLUsISIMgDQ>)":
+                spla = await query_ollama("generate a single funny splash message for a discord bot called 'unimeter', keep it witty, short, and simple. topics include niche software references, inside jokes, random nonsense, memes, and existential meta-jokes. keep it short, but unique. only include the splash, and no prefactory text such as 'here is a splash' or 'unimeter:', and do not include quotes.")
+            if spla == "no unimeters for you.":
+                spla = "a <:unimeter:1371315306735075328> unimeter has spawned in! reply with \"snag\" to obtain it!"
 
-            await startup.send(spla, file=h)
+            await startup.send(spla[:2000], file=h)
+
+        asyncio.create_task(spawncats())
 
         maritasks = {}
         # change status every 1 hour, at 0:00 UTC, 6:00 UTC, 12:00 UTC, 18:00 UTC, etc...
@@ -2703,6 +3024,7 @@ async def on_message(message: discord.Message):
     global cfg
     global doingJXL
     global peacock_mode
+    global ACRONYMS
 
     if message.author.id == bot.user.id:
         if peacock_mode:
@@ -2719,18 +3041,6 @@ async def on_message(message: discord.Message):
     globalse.setdefault("ropl", {})
     globalse.setdefault("no-ropl", [])
 
-    if message.content.upper() == "HEY UNIMETER DONT ROPL ME":
-        if not str(message.author.id) in globalse["no-ropl"]:
-            globalse["no-ropl"].append(str(message.author.id))
-            save_db("GLOBAL", globalse)
-        await message.reply("ok fine")
-
-    if message.content.upper() == "HEY UNIMETER ROPL ME":
-        if str(message.author.id) in globalse["no-ropl"]:
-            globalse["no-ropl"].remove(str(message.author.id))
-            save_db("GLOBAL", globalse)
-        await message.reply("yay i'll annoy you again")
-
     for userid in globalse["ropl"]:
         if not str(message.author.id) in globalse["no-ropl"]:
             if any(user.id == int(userid) for user in message.mentions):
@@ -2742,7 +3052,7 @@ async def on_message(message: discord.Message):
     merge = (str(message.guild.id) in cfg["slinxianServers"])
     db.setdefault("tags", [])
     if message.content.lower() == "unimeter":
-        await message.channel.send("Unimeter: RSC is here!!!")
+        await message.channel.send("Unimeter is here!!!")
 
     cmdpref = None
     for word in cfg["prefwords"]:
@@ -2751,26 +3061,6 @@ async def on_message(message: discord.Message):
             cmdpref = message.content[splitlen:]
             movement = True
             break
-
-    #if message.author.id == 422195092225261568 and message.guild.id == 1191449546153279538:
-    #    global mariyap
-    #    now = datetime.now().timestamp()
-    #    mariyap.append(now)
-    #    mariyap = mariyap[-3:]
-    #    mari_is_being_annoying = True
-    #    if len(mariyap) >= 3:
-    #        for x in mariyap:
-    #            if not x > now-60:
-    #                mari_is_being_annoying = False
-    #                break
-    #    else:
-    #        mari_is_being_annoying = False
-    #    if mari_is_being_annoying:
-    #        await message.delete()
-    #        msg = await message.channel.send("<@422195092225261568> you've reached your limit on talking, shut the fuck up.")
-    #        await asyncio.sleep(10)
-    #        await msg.delete()
-    #        return
 
     if message.content.lower().startswith("hey unimeterai "):
         return await genaislop(message, message.content[15:])
@@ -2786,20 +3076,8 @@ async def on_message(message: discord.Message):
             return await message.channel.send("WHATSAPP <:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446><:tapki:1443636293115449446>")
 
         if cmdpref.lower().startswith("add tag "):
-            if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
-                return await message.reply(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
             tage = cmdpref[8:]
-            if len(re.findall(r'(?<!\\);', tage)) < 2:
-                return await message.reply(f"not enough semicolons\nformat: `keyword;detectionType;reply;args`")
-            fragments = re.split(r'(?<!\\);', tage)
-            fragments = [f.replace(r'\;', ';') for f in fragments]
-            if not fragments[1] in detectionTypes and not fragments[1] in aliases:
-                return await message.reply(f"invalid detection type <:picardia_dead:1122791287360323625>")
-            if tage in db["tags"]:
-                return await message.reply(f"this tag is already exist <:thubm_what:1150405177464070144>")
-            await message.reply(f"added tag `{tage}` to **{message.guild}**")
-            db["tags"].append(tage)
-            save_db(message.guild.id, db)
+            return await message.reply(add_tag(message, tage, message.author))
 
         elif cmdpref.lower().startswith("list tags"):
             movement = True
@@ -2888,6 +3166,13 @@ async def on_message(message: discord.Message):
             else:
                 return await message.reply("not an integer")
 
+        elif cmdpref.lower().startswith("replace tag "):
+            h = cmdpref[12:].split(" ", 1)
+            if not h[0].isdigit():
+                return await message.reply("not an integer")
+            else:
+                return await message.reply(replace_tag(message, h[1], int(h[0]), message.author))
+
         elif cmdpref.lower().startswith("update tag "):
             if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
                 return await message.reply(f"perms issue <:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882><:pointlaugh:1128309108001484882>")
@@ -2897,6 +3182,9 @@ async def on_message(message: discord.Message):
 
             fragments = re.split(r'(?<!\\);', tage)
             fragments = [f.replace(r'\;', ';') for f in fragments]
+
+            if not fragments[1] in detectionTypes and not fragments[1] in aliases:
+                return await message.reply(f"invalid detection type <:picardia_dead:1122791287360323625>")
 
             tagses = []
             for tag in db["tags"]:
@@ -2909,7 +3197,7 @@ async def on_message(message: discord.Message):
             elif len(tagses) == 0:
                 return await message.reply(f"this tag is already lacks existance <:thubm_what:1150405177464070144>")
             else:
-                ambi = "ambiguous tag label, please remove the tag you want to update specifically and create anew:\n```\n"
+                ambi = "ambiguous tag label, please use tag replace <id> <tag>:\n```\n"
                 for index, tag in enumerate(db["tags"]):
                     if tag in tagses:
                         ambi += f"{index}. {tag}\n"
@@ -2924,7 +3212,26 @@ async def on_message(message: discord.Message):
             h = search_acronym(cmdpref[7:].lower())
             return await message.reply(h)
 
-        elif "give me a" in cmdpref.lower():
+        elif cmdpref.lower().startswith("start whatgpting this "):
+            if not message.reference:
+                await message.reply("JB2 - Jerry's Big Balls")
+            else:
+                msg = await message.channel.fetch_message(message.reference.message_id)
+                whatgptvictims.append(msg.author.id)
+                await message.reply("ok gifski *starts skiing with gif files*")
+
+        elif cmdpref.lower().startswith("stop whatgpting this "):
+            if not message.reference:
+                await message.reply("XCF - eXtremely Cowardly Fuckface")
+            else:
+                msg = await message.channel.fetch_message(message.reference.message_id)
+                if msg.author.id in whatgptvictims:
+                    whatgptvictims.remove(msg.author.id)
+                    await message.reply("ok zopfliPNG *starts zopfling png files*")
+                else:
+                    await message.reply("you idiot i wasnt whatgpting them")
+
+        elif "give me a" in cmdpref.lower() and not cmdpref.lower().startswith("give me a button of "):
             chance = 5 + cmdpref.count("PLEASE")
             randm = random.randint(0, 99)
             if chance >= randm:
@@ -2935,8 +3242,46 @@ async def on_message(message: discord.Message):
             else:
                 return await message.reply(random.choice(cfg["begMessages"]))
 
+        elif cmdpref.lower().startswith("give me a button of "):
+            global buttonlabel_
+            buttonlabel_ = cmdpref[20:]
+
+            tid = 0
+
+            for i, v in enumerate(cfg["buttons"]):
+                if buttonlabel_.lower() == v:
+                    tid = i
+
+            if tid == 1:
+                buttonlabel_ = "Death!!!111!111!!11 😈😈😈💥💀⛷️🔥🫀"
+
+            class FuckassView(discord.ui.View):
+                def __init__(self, tid: int = 0) -> None:
+                    super().__init__(timeout=None)
+                    self.tid = tid
+
+                @discord.ui.button(label=buttonlabel_, style=discord.ButtonStyle.gray)
+                async def button(self, inter: discord.Interaction, button: discord.ui.Button[MenuView]) -> None:
+                    sv = cfg["buttonpush"][self.tid].replace("{label}", button.label).replace("{splash}", randomsplash())
+                    await inter.response.send_message(sv, ephemeral=True)
+
+            button = FuckassView(tid)
+            return await message.reply(cfg["buttonflavor"][tid], view=button)
+
         elif cmdpref.lower().startswith("ai "):
             await genaislop(message, cmdpref[3:])
+
+        elif cmdpref.upper().startswith("DONT ROPL ME"):
+            if not str(message.author.id) in globalse["no-ropl"]:
+                globalse["no-ropl"].append(str(message.author.id))
+                save_db("GLOBAL", globalse)
+            await message.reply("ok fine")
+
+        elif cmdpref.upper().startswith("ROPL ME"):
+            if str(message.author.id) in globalse["no-ropl"]:
+                globalse["no-ropl"].remove(str(message.author.id))
+                save_db("GLOBAL", globalse)
+            await message.reply("yay i'll annoy you again")
 
         elif cmdpref.lower().startswith("convert this to apf2"):
             fbls = False
@@ -2945,6 +3290,13 @@ async def on_message(message: discord.Message):
             maxpalette = 95
             lineskip = 1
             dither = False
+            flip = False
+            compress = True
+            mode = None
+            combine = False
+            avoid_run_breaks = False
+            wid = None
+            hei = None
             args = cmdpref.split()[1:]
             if args:
                 if "--findbestlineskip" in args:
@@ -2955,6 +3307,16 @@ async def on_message(message: discord.Message):
                     trans = 1
                 if "--dither" in args:
                     dither = True
+                if "--topdown" in args:
+                    flip = True
+                if "--uncompressed" in args:
+                    compress = False
+                if "--combine" in args:
+                    combine = True
+                if "--magenta" in args:
+                    magenta = True
+                if "--avoidrunbreaks" in args:
+                    avoid_run_breaks = True
                 for arg in args:
                     if arg.startswith("--palette="):
                         maxpalette = int(arg.replace("--palette=", ""))
@@ -2962,6 +3324,12 @@ async def on_message(message: discord.Message):
                         trans = int(arg.replace("--transmode=", ""))
                     if arg.startswith("--lineskip="):
                         lineskip = int(arg.replace("--lineskip=", ""))
+                    if arg.startswith("--mode="):
+                        mode = int(arg.replace("--mode=", ""))
+                    if arg.startswith("--width="):
+                        wid = int(arg.replace("--width=", ""))
+                    if arg.startswith("--height="):
+                        hei = int(arg.replace("--height=", ""))
 
             attachment = None
             data = None
@@ -3040,21 +3408,22 @@ async def on_message(message: discord.Message):
                 # Image -> APF
                 elif attachment.content_type and attachment.content_type.startswith("image/"):
                     await message.reply("converting to APF2...")
-                    apfdata = await asyncio.to_thread(apftool.encodeapf2, data, lineskip, fbls, legacy, trans, maxpalette, dodithering=dither)
+                    apfdata = await asyncio.to_thread(apftool.encodeapf2, data, lineskip=lineskip, findbestlineskip=fbls, legacy=legacy, trans=trans, pal=maxpalette, desc="APF2 Encoded with Unimeter!", prepalette=None, dodithering=dither, returnbytes=True, compress=compress, topside_first=flip, mode=mode, combine=combine, avoid_run_breaks=avoid_run_breaks, width=wid, height=hei)
+
                     #apfdata = apftool.encodeapf2(data, lineskip, fbls, legacy, trans, maxpalette, dodithering=dither)
-                    apfbytes = apfdata.encode("ascii")
+
                     ext = ".apf2"
-                    if len(apfbytes) > 10_000_000:
-                        apfbytes = gzip.compress(apfbytes)
+                    if len(apfdata) > 10_000_000:
+                        apfdata = gzip.compress(apfdata)
                         ext = ".apf2.gz" # .a2g has issues with archive managers
                     # encodeapf2(img: bytes, lineskip: int = 1, findbestlineskip: bool = False, legacy: bool = False, trans: bool = False, pal: int = 95):
 
-                    if len(apfbytes) > 10_485_760:
-                        open(f"apf2cache/{name + ext}","wb").write(apfbytes)
+                    if len(apfdata) > 10_485_760:
+                        open(f"apf2cache/{name + ext}","wb").write(apfdata)
                         return await message.reply(f"this shit is to big man.\n-# it's been saved to apf2cache/{name + ext} on mari's computer.")
 
                     file = discord.File(
-                        io.BytesIO(apfbytes),
+                        io.BytesIO(apfdata),
                         filename=name + ext
                     )
 
@@ -3216,6 +3585,245 @@ async def on_message(message: discord.Message):
                 pass
             doingJXL -= 1 # decrement once
 
+        elif cmdpref.lower().startswith("unjpeg this") or cmdpref.lower().startswith("ujpg"):
+            args = cmdpref.replace("unjpeg this ", "").replace("ujpg ", "").split()
+            skipqs = False
+            skipj2p = False
+            if "--nqs" in args:
+                skipqs = True
+            elif "--nj2p" in args:
+                skipj2p = True
+
+            attachment = None
+            data = None
+
+            if message.attachments:
+                attachment = message.attachments[0]
+            elif message.reference:
+                msg = await message.channel.fetch_message(message.reference.message_id)
+                if msg.attachments:
+                    attachment = msg.attachments[0]
+                else:
+                    larp = linkrip(msg.content)
+                    if larp:
+                        if "tenor.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "klipy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "giphy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "youtube.com" in larp:
+                            return await message.reply("i am NOT yt-dlp go fuck yourself")
+
+                        data, attachment = await downloadurl(larp)
+                        if data is None:
+                            await message.reply(attachment)
+            else:
+                hist = [msg async for msg in message.channel.history(limit=10)]
+                for msg in hist:
+                    if msg.attachments:
+                        attachment = msg.attachments[0]
+                        break
+
+                    larp = linkrip(msg.content)
+                    if larp:
+                        if "tenor.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "klipy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "giphy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "youtube.com" in larp:
+                            return await message.reply("i am NOT yt-dlp go fuck yourself")
+
+                        data, attachment = await downloadurl(larp)
+                        if data is None:
+                            await message.reply(attachment)
+
+            ext = ".trash" # fallback to prevent passing nonetypes
+            if attachment:
+                name, ext = os.path.splitext(attachment.filename)
+                ext = ext.lower()
+            else:
+                return await message.reply("no file")
+
+            if data is None:
+                data = await attachment.read()
+
+            if data is None:
+                return await message.reply("failed to get data")
+
+            if doingJXL > 4:
+                return await message.reply("currently encoding 5 other jpeg xls, please try again later.")
+
+            session_id = random.randint(0, 9999999999)
+            tjxlfn = f"{session_id}.jxl"
+            tpngfn = f"{session_id}.png"
+            if ext == ".jxl":
+                ext = ".g.jxl"
+            tjpgfn = f"{session_id}.jpg"
+            tjpgfn2 = f"{session_id}_2.jpg"
+            tlogfn = f"{session_id}.txt"
+
+            doingJXL += 1 # increment once
+            out = "No output. This shouldn't appear."
+            err = "No error. This shouldn't appear."
+
+            try:
+                if attachment.content_type and attachment.content_type == "image/jpeg":
+                    await message.reply(f"recovering jpeg...\n-# current jobs: {doingJXL}")
+                    with open(tjpgfn, "wb") as image:
+                        image.write(data)
+
+                    qsparam = None if skipqs else ["jpeg-reconstruction-kit/jpegqs", tjpgfn, tjpgfn2]
+                    if skipqs:
+                        code1 = "0"
+                        out1 = ""
+                        err1 = ""
+                    else:
+                        ieatjpegs = await asyncio.to_thread(subprocess.run, qsparam, capture_output=True, text=True)
+                        code1 = str(ieatjpegs.returncode)
+                        out1 = str(ieatjpegs.stdout)
+                        err1 = str(ieatjpegs.stderr)
+
+                    if skipj2p:
+                        code2 = "0"
+                        out2 = ""
+                        err2 = ""
+                    else:
+                        jp2pngparam = ["jpeg-reconstruction-kit/jpeg2png", tjpgfn, f"-o{tpngfn}"] if skipqs else ["jpeg-reconstruction-kit/jpeg2png", tjpgfn2, f"-o{tpngfn}"]
+                        ieatpngs = await asyncio.to_thread(subprocess.run, jp2pngparam, capture_output=True, text=True)
+                        code2 = str(ieatpngs.returncode)
+                        out2 = str(ieatpngs.stdout)
+                        err2 = str(ieatpngs.stderr)
+
+                    # lossless jxl
+                    cjxlparam = ["cjxl", tjpgfn2, tjxlfn, "-d", "0.0", "-e", "9"] if skipj2p else ["cjxl", tpngfn, tjxlfn, "-d", "0.0", "-e", "9"]
+
+                    ieatjpegxls = await asyncio.to_thread(subprocess.run, cjxlparam, capture_output=True, text=True)
+                    code3 = str(ieatjpegxls.returncode)
+                    out3 = str(ieatjpegxls.stdout)
+                    err3 = str(ieatjpegxls.stderr)
+
+                    code = [code1, code2, code3]
+                    out = "\n".join([out1, out2, out3])
+                    err = "\n".join([err1, err2, err3])
+
+                    if not code == ["0", "0", "0"]:
+                        raise Exception("dejpeg has hit an error somewhere")
+
+                    jxlsize = os.path.getsize(tjxlfn)
+                    jxl = discord.File(tjxlfn, filename=f"{name}.jxl")
+                else:
+                    await message.reply("file must be a jpeg")
+                    doingJXL -= 1 # decrement here too since it can break here
+                    return
+
+                resc = f"file unjpeged!\n```"+out+err+"```"
+                if len(resc) > 2000:
+                    resc = f"file unjpeged"
+                    with open(tlogfn, "w") as h:
+                        h.write(out+err)
+                    txtdoc = discord.File(tlogfn, filename="output.log")
+                    await message.reply(content=resc[:2000], files=[txtdoc, jxl])
+                else:
+                    await message.reply(content=resc[:2000], file=jxl)
+            except Exception as e:
+                res = f"conversion failed because of {e}\n```\n{out}\n{err}\n```"
+                if len(res) > 2000:
+                    res = f"conversion failed because of {e}"
+                    with open(tlogfn, "w") as h:
+                        h.write(out+"\n"+err)
+                    txtdoc = discord.File(tlogfn, filename="output.log")
+                    await message.reply(content=res[:2000], files=[txtdoc])
+                else:
+                    await message.reply(res[:2000])
+
+            try:
+                os.remove(tpngfn)
+            except Exception:
+                pass
+            try:
+                os.remove(tjxlfn)
+            except Exception:
+                pass
+            try:
+                os.remove(tlogfn)
+            except Exception:
+                pass
+            try:
+                os.remove(tjpgfn)
+            except Exception:
+                pass
+            try:
+                os.remove(tjpgfn2)
+            except Exception:
+                pass
+            doingJXL -= 1 # decrement once
+
+        elif cmdpref.lower().startswith("squeeze this") or cmdpref.lower().startswith("sq"):
+            attachment = None
+            data = None
+
+            if message.attachments:
+                attachment = message.attachments[0]
+            elif message.reference:
+                msg = await message.channel.fetch_message(message.reference.message_id)
+                if msg.attachments:
+                    attachment = msg.attachments[0]
+                else:
+                    larp = linkrip(msg.content)
+                    if larp:
+                        if "tenor.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "klipy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "giphy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "youtube.com" in larp:
+                            return await message.reply("i am NOT yt-dlp go fuck yourself")
+
+                        data, attachment = await downloadurl(larp)
+                        if data is None:
+                            return await message.reply(attachment)
+            else:
+                hist = [msg async for msg in message.channel.history(limit=10)]
+                for msg in hist:
+                    if msg.attachments:
+                        attachment = msg.attachments[0]
+                        break
+
+                    larp = linkrip(msg.content)
+                    if larp:
+                        if "tenor.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "klipy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "giphy.com" in larp:
+                            return await message.reply(".gifv files are not tuff twin 🥀")
+                        if "youtube.com" in larp:
+                            return await message.reply("i am NOT yt-dlp go fuck yourself")
+
+                        data, attachment = await downloadurl(larp)
+                        if data is None:
+                            return await message.reply(attachment)
+
+            if attachment:
+                name, ext = os.path.splitext(attachment.filename)
+                ext = ext.lower()
+            else:
+                return await message.reply("no file")
+
+            if data is None:
+                data = await attachment.read()
+
+            if data is None:
+                return await message.reply("failed to get data")
+
+            squeezed = await asyncio.to_thread(squeeze.compress, data, f"{name}{ext}")
+            sq = discord.File(io.BytesIO(squeezed), filename=f"{name}{ext}.SQ")
+            await message.reply(file=sq)
+
         elif cmdpref.lower().startswith("run this caca code"):
             line = 0 # set line number
             stack = [0] # default stack
@@ -3335,16 +3943,47 @@ async def on_message(message: discord.Message):
         elif cmdpref.lower().startswith("generate an image of "):
             prompt = cmdpref[21:]
             emojis = message.guild.emojis
+            if prompt == "yuri":
+                mf = memesfolder+"yuri/"
+            else:
+                mf = memesfolder
+
             n = await message.reply(f"Here is the image of {prompt} you requested: {random.choice(emojis)}{random.choice(emojis)}{random.choice(emojis)}")
 
-            files = [f for f in os.listdir(memesfolder) if os.path.isfile(os.path.join(memesfolder, f)) and os.path.splitext(f)[1].lower() in {".jpg", ".jpeg", ".png", ".avif", ".webp"} and os.path.getsize(os.path.join(memesfolder, f)) < 10 *1024*1024]
+            files = [f for f in os.listdir(mf) if os.path.isfile(os.path.join(mf, f)) and os.path.splitext(f)[1].lower() in {".jpg", ".jpeg", ".png", ".avif", ".webp"} and os.path.getsize(os.path.join(mf, f)) < 10 *1024*1024]
 
             if files:
                 path = random.choice(files)
-                ffwoepgw = discord.File(memesfolder+path)
+                ffwoepgw = discord.File(mf+path)
                 await n.reply(file=ffwoepgw)
             else:
                 await n.reply("https://cdn.discordapp.com/attachments/1495627166468276244/1530269734841352324/i_am_very_good_at_it.webp")
+
+        elif cmdpref.lower().startswith("qtest") or cmdpref.lower().startswith("ping") or cmdpref.lower().startswith("qualitytest"):
+            totalpings = 5
+
+            onedot_pings, discord_pings = [], []
+            for _ in range(totalpings):
+                onedot_pings.append(await asyncio.to_thread(ping, "1.1.1.1"))
+                discord_pings.append(await asyncio.to_thread(ping, "discord.com"))
+
+            onedot_drops = onedot_pings.count(None)
+            discord_drops = discord_pings.count(None)
+
+            res = f"""
+# 🛜 Network Connectivity Results
+## Direct IP (1.1.1.1) - ({totalpings-onedot_drops}/{totalpings})
+Pings: {" ms, ".join(list_to_string_list(onedot_pings))} ms
+Best: {min(drop_nones(onedot_pings))} ms
+Worst: {max(drop_nones(onedot_pings))} ms
+Average: {round(statistics.fmean(drop_nones(onedot_pings)), 2)} ms
+## Domain Name (discord.com) - ({totalpings-discord_drops}/{totalpings})
+Pings: {" ms, ".join(list_to_string_list(discord_pings))} ms
+Best: {min(drop_nones(discord_pings))} ms
+Worst: {max(drop_nones(discord_pings))} ms
+Average: {round(statistics.fmean(drop_nones(discord_pings)), 2)} ms"""
+
+            await message.reply(res)
 
         elif message.author.id == evaluser:
             if cmdpref.lower().startswith("print"):
@@ -3393,9 +4032,12 @@ async def on_message(message: discord.Message):
                 sys.exit()
 
             elif cmdpref.lower().startswith("reload"):
-                cfg = load_config()
-                ACRONYMS = get_acronyms()
-                await message.reply("ok")
+                try:
+                    cfg = load_config()
+                    ACRONYMS = get_acronyms()
+                    await message.reply("ok")
+                except Exception as e:
+                    await message.reply(f"cant\n{e}")
 
             elif cmdpref.lower().startswith("status"):
                 try:
@@ -3488,12 +4130,22 @@ async def on_message(message: discord.Message):
                         hirastring+=random.choice(hirachars)
                     await msg.edit(content=hirastring)
 
+    if message.author.id in whatgptvictims:
+        await message.reply(whatgpt(message.content))
+
 @bot.event
 async def on_raw_reaction_add(payload):
     if payload.emoji.name and payload.emoji.name == "taipinge":
         channel = bot.get_channel(payload.channel_id)
-        if payload.author_id == bot.user.id:
+        message = await channel.fetch_message(payload.message_id)
+        if message.author.id == bot.user.id:
             await channel.send("Every day, over 5000 picardias have to type a 5447-page essay and lose their sanity. Make that number less and save a picardia's sanity by unreacting the taipinge emoji. #TeamPicardias")
+
+    elif payload.emoji.name and payload.emoji.name == "✅":
+        channel = bot.get_channel(payload.channel_id)
+        message = await channel.fetch_message(payload.message_id)
+        if message.content == "react to this splash with ✅ to duplicate it" and message.author.id == bot.user.id:
+            await channel.send("react to this splash with ✅ to duplicate it")
 
 # --- whatever this is --- #
 
@@ -3549,6 +4201,221 @@ class MenuView(discord.ui.View):
 async def saveloop():
     save_vars()
     print("vars saved.")
+
+# --- ctqa bto bullshit ---
+
+os.makedirs("data", exist_ok=True)
+prefix = "ctqa!"
+with open("ctqas.json", 'r') as f:
+    cattypes = json.load(f)
+
+# Load existing data from db.json
+def load_ctqa_db(guildId):
+    try:
+        with open(f"data/{guildId}.json", 'r') as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}
+
+# Save data to db.json
+def save_ctqa_db(guildId, data):
+    with open(f"data/{guildId}.json", 'w') as f:
+        json.dump(data, f, indent=4)
+
+@bot.listen("on_message")
+async def ctqa_on_message(message):
+
+    if message.content == f"{prefix}ping":
+        await message.reply("pong!")  # Send a message.
+
+    if message.content == f"{prefix}inv":
+        db = load_ctqa_db(message.guild.id)
+        db.setdefault("inventories", {})
+        db["inventories"].setdefault(str(message.author.id), {})
+        data = ""
+        if str(message.author.id) in db["inventories"] and db["inventories"][str(message.author.id)]:
+            for cattype in cattypes:
+                if cattype in db["inventories"][str(message.author.id)]:
+                    if db["inventories"][str(message.author.id)][cattype] > 0:
+                        if len(cattypes[cattype]) > 1:
+                            emojicat = cattypes[cattype][1]
+                        else:
+                            emojicat = "🔳"
+                        data += f"{emojicat}**{cattype}** {db['inventories'][str(message.author.id)][cattype]}\n"
+            embed = discord.Embed(
+                title=f"{message.author}#{message.author.discriminator}'s ctqas:",
+                color=discord.Color.from_str("#6e593c"),
+                description=data
+            )
+            await message.reply(embed=embed)
+        else:
+            await message.reply("u hav no ctqas <:cat_cry:1466257977811013820>")  # Send a message.
+
+    if message.content.startswith(f"{prefix}setup"):
+        if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
+            return await message.reply("no")
+        db = load_ctqa_db(message.guild.id)
+        db.setdefault("channels", {})
+        db["channels"].setdefault(str(message.channel.id), {})
+        db["channels"][str(message.channel.id)].setdefault("lastspawntime", 0)
+        db["channels"][str(message.channel.id)].setdefault("lastcatchtime", 0)
+        db["channels"][str(message.channel.id)].setdefault("nextspawntime", 0)
+        db["channels"][str(message.channel.id)].setdefault("currenttype", None)
+        save_ctqa_db(message.guild.id, db)
+        await message.reply("channel set up")
+
+    if message.content.startswith(f"{prefix}last"):
+        db = load_ctqa_db(message.guild.id)
+        db.setdefault("channels", {})
+        db["channels"].setdefault(str(message.channel.id), None)
+
+        if db['channels'][str(message.channel.id)] is None:
+            return await message.reply("last ctqa was cought forever ago lmfao")
+
+        lt = db['channels'][str(message.channel.id)].get('lastcatchtime', 0)
+        mtts = db['channels'][str(message.channel.id)].get('minspawntime', 120)
+        ntts = db['channels'][str(message.channel.id)].get('maxspawntime', 1200)
+
+        await message.reply(f"Last Spawn: <t:{db['channels'][str(message.channel.id)].get('lastspawntime', 0)}:R>\nLast Catch: <t:{lt}:R>\nNext Spawn: <t:{lt+mtts}:R> to <t:{lt+ntts}:R>")
+
+    if message.content.startswith(f"{prefix}timing"):
+        if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
+            return await message.reply("no")
+
+        params = message.content.split()
+
+        db = load_ctqa_db(message.guild.id)
+        db.setdefault("channels", {})
+        db["channels"].setdefault(str(message.channel.id), None)
+
+        if db['channels'][str(message.channel.id)] is None:
+            return await message.reply("whar???????")
+
+        if len(params) == 1:
+            mtts = db['channels'][str(message.channel.id)].get('minspawntime', 120)
+            ntts = db['channels'][str(message.channel.id)].get('maxspawntime', 1200)
+            await message.reply(f"min time: {mtts} seconnds\nmax time: {ntts} seconds")
+        elif len(params) == 3:
+            try:
+                mtts = int(params[1])
+                ntts = int(params[2])
+            except Exception as e:
+                return await message.reply(f"no you cant do that\n-# {e}")
+            if mtts > ntts:
+                return await message.reply("<:picardia_woozy:1145359652691923085>")
+            if mtts < 20:
+                return await message.reply("nouuu yuo cant go that fast")
+
+            db['channels'][str(message.channel.id)]['minspawntime'] = mtts
+            db['channels'][str(message.channel.id)]['maxspawntime'] = ntts
+
+            save_ctqa_db(message.guild.id, db)
+            await message.reply("okei brugger!")
+        else:
+            return await message.reply("incorrect usage of command")
+
+    if message.content.startswith(f"{prefix}send-cat-message"):
+        if not str(message.author.id) in cfg["allowedModuleEditors"] and not message.author.guild_permissions.manage_guild:
+            return await message.reply("no")
+        db = load_ctqa_db(message.guild.id)
+        db.setdefault("channels", {})
+        db["channels"].setdefault(str(message.channel.id), None)
+
+        if db['channels'][str(message.channel.id)] is None:
+            return await message.reply("whar???????")
+
+        db["channels"][str(message.channel.id)]["nextspawntime"] = 0
+        save_ctqa_db(message.guild.id, db)
+
+    if message.content.lower() == "ctqa":
+        db = load_ctqa_db(message.guild.id)
+        db.setdefault("channels", {})
+        if str(message.channel.id) in db["channels"]:
+            if not db["channels"][str(message.channel.id)]["currenttype"] is None:
+                db.setdefault("inventories", {})
+                cattype = db["channels"][str(message.channel.id)]["currenttype"]
+                if len(cattypes[cattype]) > 1:
+                    emojicat = cattypes[cattype][1]
+                else:
+                    emojicat = "🔳"
+                db["inventories"].setdefault(str(message.author.id), {})
+                db["inventories"][str(message.author.id)].setdefault(cattype, 0)
+                db["inventories"][str(message.author.id)][cattype] += 1
+                db["channels"][str(message.channel.id)]["currenttype"] = None
+                db["channels"][str(message.channel.id)]["lastcatchtime"] = int(time.time())
+
+                mtts = db['channels'][str(message.channel.id)].get('minspawntime', 120)
+                ntts = db['channels'][str(message.channel.id)].get('maxspawntime', 1200)
+
+                db["channels"][str(message.channel.id)]["nextspawntime"] = int(time.time()) + random.randint(mtts,ntts)
+                await message.channel.send(f"{message.author} COUGHT... {cattype} CTQA!!!!1! {emojicat}{emojicat}{emojicat} (100% REAL NOT CLICKBAIT)\nvro now has {db['inventories'][str(message.author.id)][cattype]} ctqas of dat type ‼️😱🔥\nOMG OMG IT WAS COUGHT IN {timestamp(db['channels'][str(message.channel.id)]['lastspawntime'])} ??? 1 ? 1 ? 1!1! ⁉️⁉️⁉️ HOW! ? 1 ? 1 ? 1!1!1 ? 1")
+                save_ctqa_db(message.guild.id, db)
+                messages = [msg async for msg in message.channel.history(limit=50)]
+                for hmsg in messages:
+                    if hmsg.author.id == bot.user.id and "ctqa has appeared! Type \"ctqa\" to catch it!" in hmsg.content:
+                        await hmsg.delete()
+                await giveuserach(message.channel, message.author, "first catch", False)
+
+async def spawncats():
+    while True:  # loop forever
+        for file in os.listdir('data/'):
+            data = json.load(open(f"data/{file}", 'r'))
+            if "channels" in data:
+                for channel in data["channels"]:
+                    data["channels"][channel].setdefault("currenttype", None)
+                    data["channels"][channel].setdefault("nextspawntime", None)
+                    if data["channels"][channel]["currenttype"] is None and int(time.time()) >= data["channels"][channel]["nextspawntime"]:
+                        chnl = bot.get_channel(int(channel))
+                        weights = []
+                        cats = []
+                        for cat in cattypes:
+                            weights.append(cattypes[cat][0])
+                            cats.append(cat)
+                        cattype = random.choices(cats, weights=weights, k=1)[0]
+
+                        if len(cattypes[cattype]) > 1:
+                            emojicat = cattypes[cattype][1]
+                        else:
+                            emojicat = "🔳"
+
+                        await chnl.send(f"{emojicat} {cattype} ctqa has appeared! Type \"ctqa\" to catch it!\n", file=discord.File(f"ctqa/{cattype.lower()}.avif"))
+                        data["channels"][channel]["nextspawntime"] = None
+                        data["channels"][channel]["lastspawntime"] = int(time.time())
+                        data["channels"][channel]["currenttype"] = cattype
+                        save_ctqa_db(chnl.guild.id, data)
+
+        await asyncio.sleep(1)
+
+def timestamp(then):
+    try:
+        # some math to make time look cool
+        time_caught = round(abs(time.time() - then), 3)  # cry about it
+        if time_caught >= 1:
+            time_caught = round(time_caught, 2)
+
+        days, time_left = divmod(time_caught, 86400)
+        hours, time_left = divmod(time_left, 3600)
+        minutes, seconds = divmod(time_left, 60)
+
+        caught_time = ""
+        if days:
+            caught_time = caught_time + str(int(days)) + " days "
+        if hours:
+            caught_time = caught_time + str(int(hours)) + " hours "
+        if minutes:
+            caught_time = caught_time + str(int(minutes)) + " minutes "
+        if seconds:
+            pre_time = round(seconds, 3)
+            if pre_time % 1 == 0:
+                # replace .0 with .00 basically
+                pre_time = str(int(pre_time)) + ".00"
+            caught_time = caught_time + str(pre_time) + " seconds "
+        if not caught_time:
+            caught_time = "0.000 seconds (woah) "
+        return caught_time
+    except Exception:
+        # if some of the above explodes just give up
+        return "undefined amounts of time "
 
 # --- login --- #
 bot.run(cfg["token"])
